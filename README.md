@@ -66,7 +66,7 @@ dotnet run --project src\QcJwtSign.Api --launch-profile http
 
 เมื่อรันครั้งแรก แอปจะทำงานดังนี้:
 
-1. สร้างตาราง (`users`, `signing_keys`, `issued_tokens`)
+1. สร้างตาราง (`users`, `signing_keys`, `issued_tokens`, `refresh_sessions`, `refresh_tokens`)
 2. seed ผู้ใช้ตัวอย่าง
 3. สร้าง Root CA และ signing cert แล้วเก็บไว้ใน Key Vault
 4. export public cert เป็น PEM ไว้ที่ [`certs/`](./certs)
@@ -81,10 +81,12 @@ dotnet run --project src\QcJwtSign.Api --launch-profile http
 | Method | Path | Auth | Description |
 |---|---|---|---|
 | POST | `/api/auth/register` | – | สมัครผู้ใช้ |
-| POST | `/api/auth/token` | – | login เพื่อรับ JWT ที่ sign ด้วย ML-DSA-65 |
+| POST | `/api/auth/token` | – | login เพื่อรับ JWT ที่ sign ด้วย ML-DSA-65 และ refresh token |
 | POST | `/api/auth/token/jwe` | – | login เพื่อรับ JWT ที่ sign แล้วเข้ารหัสเป็น JWE สำหรับปลายทางภายใน POC |
 | POST | `/api/auth/token/pqc` | – | login เพื่อรับ JWT ที่ sign แล้วเข้ารหัสด้วย ML-KEM ใน envelope เฉพาะ POC |
+| POST | `/api/auth/refresh` | refresh token ใน body | หมุน refresh token และออก access token ใหม่ในรูปแบบเดิม |
 | GET | `/api/auth/me` | Bearer | endpoint ที่ป้องกันไว้ ใช้ทดสอบการ validate token |
+| GET | `/api/auth/me/encrypted` | Bearer | รับ JWE หรือ ML-KEM POC envelope แล้วถอดและ validate ก่อนส่ง claims |
 | POST | `/api/tokens/verify` | – | ตรวจ token และ decode header/payload |
 | POST | `/api/tokens/verify/jwe` | – | ถอด JWE ด้วย key ของ POC แล้วตรวจ signature และ claims |
 | POST | `/api/tokens/verify/pqc` | – | ถอด ML-KEM envelope ของ POC แล้วตรวจ signature และ claims |
@@ -132,7 +134,16 @@ Invoke-RestMethod http://localhost:5073/api/tokens/verify/pqc -Method Post -Cont
      -Body (@{ token = $t.accessToken } | ConvertTo-Json -Compress)
 ```
 
-ผลออก token มี `accessToken`, `tokenType` (`JWE` หรือ `PQC-Envelope`), `expiresIn` เป็นวินาที, `alg`, `kid`, `tokenLength` และ `signatureLength` เป็น bytes ผล verify ตอบ HTTP 200 พร้อม `isValid: true` และ `claims` เมื่อถอดรหัสและตรวจ signature, issuer, audience และอายุ token ผ่านแล้ว มิฉะนั้นตอบ `isValid: false`, `error: "Invalid encrypted token."` และ `claims: null`; รหัสผ่านผิดตอบ HTTP 401 ตอนออก token
+ผลออก token มี `accessToken`, `tokenType` (`JWE` หรือ `PQC-Envelope`), `expiresIn` เป็นวินาที, `alg`, `kid`, `tokenLength`, `signatureLength` เป็น bytes, `refreshToken` และ `refreshExpiresAt` ผล verify ตอบ HTTP 200 พร้อม `isValid: true` และ `claims` เมื่อถอดรหัสและตรวจ signature, issuer, audience และอายุ token ผ่านแล้ว มิฉะนั้นตอบ `isValid: false`, `error: "Invalid encrypted token."` และ `claims: null`; รหัสผ่านผิดตอบ HTTP 401 ตอนออก token
+
+นำ encrypted token ทั้งสองแบบไปเรียก endpoint ที่ป้องกันไว้ได้:
+
+```powershell
+Invoke-RestMethod http://localhost:5073/api/auth/me/encrypted `
+     -Headers @{ Authorization = "Bearer $($t.accessToken)" }
+```
+
+endpoint นี้ถอดรหัสด้วย key ของ POC แล้วตรวจ ML-DSA signature, issuer, audience และอายุ token ก่อนคืน name/claims; token ที่ไม่มี, ผิดรูปแบบ, ถูกแก้ไข หรือหมดอายุตอบ HTTP 401 เช่นเดียวกับ signed-only token ซึ่งใช้ได้กับ `/api/auth/me` เดิมเท่านั้น ใน Scalar ให้นำ `accessToken` ไปใส่ช่อง Bearer โดยไม่ต้องใส่คำว่า `Bearer` ซ้ำ
 
 ดูตัวอย่าง request ทั้งหมดใน [`QcJwtSign.Api.http`](./src/QcJwtSign.Api/QcJwtSign.Api.http) และสไลด์ [JWT Signing & Encryption](./docs/QC-token-sign-presentation.html)
 
@@ -146,6 +157,27 @@ Invoke-RestMethod http://localhost:5073/api/tokens/verify/pqc -Method Post -Cont
 
 สำหรับการเชื่อมระบบจริง ต้องใช้ public encryption key ของปลายทางที่เชื่อถือได้แทน key ภายใน POC และปลายทางเก็บ private key ของตนเอง โค้ดนี้ยังไม่มีการแลกเปลี่ยน key, key rotation หรือการเลือก recipient; endpoint `/api/auth/me` ยังคงรับเฉพาะ signed JWT เดิม ไม่ได้ตั้งค่าให้รับ JWE หรือ envelope ใหม่ และไม่ควรส่ง token เข้า log
 
+### Refresh token
+
+Login ทั้งสามแบบคืน `refreshToken` แบบสุ่มแยกจาก access token ส่งไปที่ endpoint เดียวกันได้โดยไม่ต้องส่ง access token; ระบบจะออก access token รูปแบบเดิมพร้อม refresh token ใหม่:
+
+```powershell
+$login = Invoke-RestMethod http://localhost:5073/api/auth/token/jwe -Method Post -ContentType 'application/json' `
+    -Body '{"username":"demo","password":"P@ssw0rd!"}'
+$next = Invoke-RestMethod http://localhost:5073/api/auth/refresh -Method Post -ContentType 'application/json' `
+    -Body (@{ refreshToken = $login.refreshToken } | ConvertTo-Json -Compress)
+# เก็บ $next.refreshToken แทนค่าเดิมสำหรับการ refresh ครั้งถัดไป
+```
+
+- Refresh token ใช้ได้ **ครั้งเดียว**; หากนำ token เก่ามาใช้ซ้ำ ระบบตอบ 401 และยกเลิก refresh session นั้นทั้งหมด รวมถึง refresh token ล่าสุดที่ออกไปแล้ว
+- Session มีอายุสูงสุด 7 วันนับจาก login ครั้งแรก (`refreshExpiresAt`); การ refresh ไม่ต่ออายุ session และ token ที่หมดอายุ/ถูกยกเลิกตอบ 401
+- การยกเลิก refresh session **ไม่ยกเลิก access token ที่ออกไปแล้ว** ซึ่งยังใช้ได้จนหมดอายุ
+- ฐานข้อมูลเก็บ SHA-256 hash ของ refresh token เท่านั้น พร้อมสถานะ session; startup เพิ่มตาราง `refresh_sessions` และ `refresh_tokens` สำหรับฐานข้อมูล POC เดิมแบบไม่ลบข้อมูล
+- Refresh token เป็น credential: ใช้ HTTPS นอกเครื่อง local, เก็บอย่างปลอดภัย และห้าม log หรือ commit; POC นี้ยังไม่มี endpoint logout/revoke แบบผู้ใช้สั่งเองหรือ cleanup token ที่หมดอายุ
+- หลีกเลี่ยง concurrent refresh/retry ด้วย token เดียวกัน เพราะจะถูกมองเป็น replay และยกเลิก session; หาก session ถูกยกเลิกให้ login ใหม่
+
+ทดสอบการหมุน token, replay และ concurrent refresh ด้วย `.\tests\refresh-smoke.ps1` หลังรัน API
+
 รายละเอียด wire format ML-KEM POC (ทุก segment หลัง version เป็น base64url ไม่มี padding):
 
 ```
@@ -157,7 +189,7 @@ qc-pqc-v1.<encapsulation>.<nonce>.<ciphertext>.<tag>
 ## Configuration (`appsettings.json`)
 
 - `PqcJwt:SigningAlgorithm` – `ML-DSA-44` | `ML-DSA-65` | `ML-DSA-87`
-- `PqcJwt:RootCaAlgorithm`, `SigningCertValidityDays`, `TokenLifetimeMinutes`, `Issuer`, `Audience`
+- `PqcJwt:RootCaAlgorithm`, `SigningCertValidityDays`, `TokenLifetimeMinutes`, `RefreshTokenLifetimeDays`, `Issuer`, `Audience`
 - `KeyVault:VaultUri`, `KeyVault:TokenEndpoint`, `KeyVault:TrustEmulatorCertificate`
 
 ## เปลี่ยนไปใช้ Azure Key Vault ตัวจริง

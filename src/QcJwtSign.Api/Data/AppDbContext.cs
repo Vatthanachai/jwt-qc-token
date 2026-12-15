@@ -7,6 +7,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<SigningKey> SigningKeys => Set<SigningKey>();
     public DbSet<IssuedToken> IssuedTokens => Set<IssuedToken>();
+    public DbSet<RefreshSession> RefreshSessions => Set<RefreshSession>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -30,6 +32,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.ToTable("issued_tokens");
             e.HasIndex(x => x.Jti).IsUnique();
             e.Property(x => x.Kid).HasMaxLength(64);
+        });
+
+        b.Entity<RefreshSession>(e =>
+        {
+            e.ToTable("refresh_sessions");
+            e.Property(x => x.Format).HasConversion<string>().HasMaxLength(16);
+            e.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<RefreshToken>(e =>
+        {
+            e.ToTable("refresh_tokens");
+            e.HasKey(x => x.Hash);
+            e.Property(x => x.Hash).HasMaxLength(64);
+            e.HasOne<RefreshSession>().WithMany().HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
@@ -72,4 +89,29 @@ public sealed class IssuedToken
     public int TokenLength { get; set; }
     public DateTimeOffset IssuedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }
+}
+
+public enum AccessTokenFormat
+{
+    Signed,
+    Jwe,
+    Pqc
+}
+
+public sealed class RefreshSession
+{
+    public Guid Id { get; set; } = Guid.CreateVersion7();
+    public Guid UserId { get; set; }
+    public AccessTokenFormat Format { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+}
+
+public sealed class RefreshToken
+{
+    public required string Hash { get; set; }
+    public Guid SessionId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? UsedAt { get; set; }
 }

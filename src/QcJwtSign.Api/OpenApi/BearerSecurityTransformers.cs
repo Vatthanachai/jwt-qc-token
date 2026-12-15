@@ -13,7 +13,8 @@ internal sealed class BearerSecuritySchemeTransformer : IOpenApiDocumentTransfor
         document.Info.Title = "QC JWT Sign POC";
         document.Info.Description =
             "Post-quantum JWT signing with ML-DSA (FIPS 204) certificates stored in an Azure Key Vault emulator. " +
-            "Call `POST /api/auth/token` (demo / P@ssw0rd!) and paste the `access_token` into the Bearer auth field.";
+            "Call `POST /api/auth/token` for signed JWTs or `/api/auth/token/jwe` and `/api/auth/token/pqc` " +
+            "for `/api/auth/me/encrypted`. Paste `accessToken` into the Bearer auth field.";
 
         document.Components ??= new OpenApiComponents();
         document.Components.SecuritySchemes ??= new Dictionary<string, IOpenApiSecurityScheme>();
@@ -21,8 +22,8 @@ internal sealed class BearerSecuritySchemeTransformer : IOpenApiDocumentTransfor
         {
             Type = SecuritySchemeType.Http,
             Scheme = "bearer",
-            BearerFormat = "JWT (ML-DSA)",
-            Description = "JWT signed with ML-DSA-65"
+            BearerFormat = "JWT or encrypted POC token",
+            Description = "Signed JWT for /api/auth/me; JWE or ML-KEM POC envelope for /api/auth/me/encrypted."
         };
         return Task.CompletedTask;
     }

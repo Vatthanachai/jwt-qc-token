@@ -7,6 +7,7 @@ public sealed class PqcJwtOptions
     public string Issuer { get; set; } = "https://localhost/qc-jwt-sign";
     public string Audience { get; set; } = "qc-jwt-sign-api";
     public int TokenLifetimeMinutes { get; set; } = 30;
+    public int RefreshTokenLifetimeDays { get; set; } = 7;
 
     /// <summary>JWT signing algorithm: ML-DSA-44, ML-DSA-65 or ML-DSA-87.</summary>
     public string SigningAlgorithm { get; set; } = "ML-DSA-65";

@@ -878,6 +878,7 @@ db.IssuedTokens.<span class="fn">Add</span>(<span class="kw">new</span> <span cl
         <tr><td><code>/api/auth/token/pqc</code></td><td><code>/api/tokens/verify/pqc</code></td></tr>
       </table>
       <p class="small">ออก token ด้วย username/password; ส่ง <code>{"token":"..."}</code> ไป verify → <code>isValid</code> และ claims เมื่อผ่านเท่านั้น</p>
+      <p class="small">ทั้งสองแบบใช้ <code>/api/auth/refresh</code> หมุน refresh token เพื่อออก access token รูปแบบเดิม</p>
       <p class="small muted">รายละเอียด request และ wire format: <a href="../README.md">README</a> · <a href="../src/QcJwtSign.Api/QcJwtSign.Api.http">ตัวอย่าง .http</a></p>
     </div>
     <div>
@@ -1056,6 +1057,7 @@ builder.Services.<span class="fn">AddOptions</span>&lt;<span class="ty">JwtBeare
       <tr><th>Method</th><th>Path</th><th>Auth</th><th>คำอธิบาย</th></tr>
       <tr><td>POST</td><td><code>/api/auth/register</code></td><td>–</td><td>สมัครผู้ใช้</td></tr>
       <tr><td>POST</td><td><code>/api/auth/token</code></td><td>–</td><td>login → JWT ML-DSA-65</td></tr>
+      <tr><td>POST</td><td><code>/api/auth/refresh</code></td><td>refresh token</td><td>หมุน token และคงรูปแบบเดิม</td></tr>
       <tr><td>GET</td><td><code>/api/auth/me</code></td><td>Bearer</td><td>claims จาก token</td></tr>
       <tr><td>POST</td><td><code>/api/tokens/verify</code></td><td>–</td><td>ตรวจ + decode token</td></tr>
       <tr><td>GET</td><td><code>/api/tokens/issued</code></td><td>Bearer</td><td>audit log</td></tr>
@@ -1214,7 +1216,7 @@ app.<span class="fn">MapScalarApiReference</span>(o =&gt; o
     </div>
     <div class="card">
       <h3>อื่น ๆ</h3>
-      <p class="small"><code>EnsureCreated()</code> แทน migrations · ไม่มี revocation (CRL/OCSP) · ไม่มี refresh token · seed password อยู่ใน appsettings</p>
+      <p class="small"><code>EnsureCreated()</code> แทน migrations · ไม่มี cert revocation (CRL/OCSP) · refresh POC ไม่มี logout/cleanup · seed password อยู่ใน appsettings</p>
     </div>
   </div>
 </section>

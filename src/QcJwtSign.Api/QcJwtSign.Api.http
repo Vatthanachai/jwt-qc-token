@@ -1,5 +1,18 @@
 @baseUrl = http://localhost:5073
 
+### Sign-only token with a single-use refresh token
+# @name signed
+POST {{baseUrl}}/api/auth/token
+Content-Type: application/json
+
+{"username":"demo","password":"P@ssw0rd!"}
+
+### Rotate the signed token's refresh token (one use only)
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"{{signed.response.body.$.refreshToken}}"}
+
 ### Sign with ML-DSA and encrypt as a standard JWE
 # @name jwe
 POST {{baseUrl}}/api/auth/token/jwe
@@ -13,6 +26,16 @@ Content-Type: application/json
 
 {"token":"{{jwe.response.body.$.accessToken}}"}
 
+### Use the JWE as a bearer token
+GET {{baseUrl}}/api/auth/me/encrypted
+Authorization: Bearer {{jwe.response.body.$.accessToken}}
+
+### Rotate the JWE refresh token; the new access token remains JWE
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"{{jwe.response.body.$.refreshToken}}"}
+
 ### Sign with ML-DSA and encrypt in the custom ML-KEM POC envelope
 # @name pqc
 POST {{baseUrl}}/api/auth/token/pqc
@@ -25,3 +48,13 @@ POST {{baseUrl}}/api/tokens/verify/pqc
 Content-Type: application/json
 
 {"token":"{{pqc.response.body.$.accessToken}}"}
+
+### Use the ML-KEM envelope as a bearer token
+GET {{baseUrl}}/api/auth/me/encrypted
+Authorization: Bearer {{pqc.response.body.$.accessToken}}
+
+### Rotate the ML-KEM refresh token; the new access token remains ML-KEM
+POST {{baseUrl}}/api/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"{{pqc.response.body.$.refreshToken}}"}

@@ -1,7 +1,7 @@
+using Microsoft.Extensions.Logging;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -14,8 +14,8 @@ public sealed record IssuedTokenResult(string AccessToken, string TokenType, int
     int TokenLength, int SignatureLength, string RefreshToken, DateTimeOffset RefreshExpiresAt);
 
 public sealed class TokenService(
-    SigningKeyService keys, TokenEncryptionService encryption, AppDbContext db,
-    IOptions<PqcJwtOptions> options, ILogger<TokenService> logger)
+    ISigningKeyService keys, ITokenEncryptionService encryption, IApplicationStore store,
+    IOptions<PqcJwtOptions> options, ILogger<TokenService> logger) : ITokenService
 {
     private static readonly JsonWebTokenHandler Handler = new() { SetDefaultTimesOnTokenCreation = false };
 
@@ -37,9 +37,9 @@ public sealed class TokenService(
         };
         var access = await CreateAccessTokenAsync(user, format, ct);
         var refresh = CreateRefreshToken(session.Id, now);
-        db.RefreshSessions.Add(session);
-        db.RefreshTokens.Add(refresh.Entity);
-        await db.SaveChangesAsync(ct);
+        store.AddSession(session);
+        store.AddRefreshToken(refresh.Entity);
+        await store.SaveChangesAsync(ct);
         return ToIssuedResult(access, refresh.Value, session.ExpiresAt);
     }
 
@@ -52,19 +52,15 @@ public sealed class TokenService(
         }
 
         var hash = HashRefreshToken(refreshToken!);
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var sessionId = await db.RefreshTokens.AsNoTracking().Where(t => t.Hash == hash)
-            .Select(t => (Guid?)t.SessionId).SingleOrDefaultAsync(ct);
+        await using var transaction = await store.BeginTransactionAsync(ct);
+        var sessionId = await store.FindSessionIdAsync(hash, ct);
         if (sessionId is null)
         {
             logger.LogWarning("Refresh token was not found.");
             return null;
         }
 
-        var sessions = await db.RefreshSessions
-            .FromSqlInterpolated($"SELECT * FROM refresh_sessions WHERE \"Id\" = {sessionId.Value} FOR UPDATE")
-            .ToListAsync(ct);
-        var session = sessions.SingleOrDefault();
+        var session = await store.LockSessionAsync(sessionId.Value, ct);
         var now = DateTimeOffset.UtcNow;
         if (session is null || session.RevokedAt is not null || session.ExpiresAt <= now)
         {
@@ -72,22 +68,22 @@ public sealed class TokenService(
             return null;
         }
 
-        var previous = await db.RefreshTokens.SingleAsync(t => t.Hash == hash && t.SessionId == session.Id, ct);
+        var previous = await store.GetRefreshTokenAsync(hash, session.Id, ct);
         if (previous.UsedAt is not null)
         {
             session.RevokedAt = now;
-            await db.SaveChangesAsync(ct);
+            await store.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
             logger.LogWarning("Refresh token replay detected; refresh session revoked.");
             return null;
         }
 
-        var user = await db.Users.SingleAsync(u => u.Id == session.UserId, ct);
+        var user = await store.GetUserAsync(session.UserId, ct);
         previous.UsedAt = now;
         var access = await CreateAccessTokenAsync(user, session.Format, ct);
         var refresh = CreateRefreshToken(session.Id, now);
-        db.RefreshTokens.Add(refresh.Entity);
-        await db.SaveChangesAsync(ct);
+        store.AddRefreshToken(refresh.Entity);
+        await store.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return ToIssuedResult(access, refresh.Value, session.ExpiresAt);
     }
@@ -121,7 +117,7 @@ public sealed class TokenService(
         });
 
         var (protectedToken, tokenType) = await ProtectAsync(token, format, ct);
-        db.IssuedTokens.Add(new IssuedToken
+        store.AddIssuedToken(new IssuedToken
         {
             Jti = jti,
             Username = user.Username,
@@ -147,12 +143,12 @@ public sealed class TokenService(
                 using (var publicKey = RSA.Create())
                 {
                     publicKey.ImportParameters(rsa.ExportParameters(false));
-                    return (TokenEncryptionService.EncryptJwe(token, publicKey), "JWE");
+                    return (encryption.EncryptJwe(token, publicKey), "JWE");
                 }
             case AccessTokenFormat.Pqc:
                 using (var kem = await encryption.GetKemAsync(ct))
                 using (var publicKey = MLKem.ImportEncapsulationKey(MLKemAlgorithm.MLKem768, kem.ExportEncapsulationKey()))
-                    return (TokenEncryptionService.EncryptPqc(token, publicKey), "PQC-Envelope");
+                    return (encryption.EncryptPqc(token, publicKey), "PQC-Envelope");
             default:
                 throw new InvalidOperationException("Unsupported access token format in refresh session.");
         }
@@ -181,7 +177,7 @@ public sealed class TokenService(
     private sealed record AccessTokenResult(string AccessToken, string TokenType, int ExpiresIn, string Alg,
         string Kid, int TokenLength, int SignatureLength);
 
-    public static TokenValidationParameters CreateValidationParameters(PqcJwtOptions o, SigningKeyService keys) => new()
+    public static TokenValidationParameters CreateValidationParameters(PqcJwtOptions o, ISigningKeyService keys) => new()
     {
         ValidIssuer = o.Issuer,
         ValidAudience = o.Audience,

@@ -9,18 +9,16 @@ using QcJwtSign.Api.Data;
 
 namespace QcJwtSign.Api.Services;
 
-public sealed record ActiveSigningKey(string Kid, string Algorithm, X509SecurityKey SecurityKey, X509Certificate2 Certificate);
-
 /// <summary>
 /// Owns the lifecycle of the PQC signing certificates:
 /// root CA + active signing cert (private keys in Key Vault, public metadata in PostgreSQL).
 /// </summary>
 public sealed class SigningKeyService(
-    KeyVaultCertificateStore vault,
+    ICertificateStore vault,
     IServiceScopeFactory scopeFactory,
     IOptions<PqcJwtOptions> options,
     IHostEnvironment env,
-    ILogger<SigningKeyService> logger)
+    ILogger<SigningKeyService> logger) : ISigningKeyService
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly PqcJwtOptions _options = options.Value;

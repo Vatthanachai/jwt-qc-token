@@ -2,6 +2,22 @@
 
 POC การ sign JWT ด้วย **ML-DSA (FIPS 204)** และทดลอง sign + encryption ทั้ง JWE มาตรฐานและ ML-KEM บน .NET 10 Web API + PostgreSQL + Azure Key Vault emulator (Docker) โดยใช้ Scalar เป็น API document
 
+## N-tier structure and dependency injection
+
+- `QcJwtSign.Api` is the presentation tier: HTTP endpoints, authentication handlers,
+  OpenAPI, and the application composition root.
+- `QcJwtSign.Application` contains token and user use cases, service contracts,
+  and the data-access interface. It references Domain, not Infrastructure or EF Core.
+- `QcJwtSign.Domain` contains the user, signing-key, token, and refresh-session models.
+- `QcJwtSign.Infrastructure` implements PostgreSQL access, Key Vault, certificate
+  lifecycle, and encryption. The refresh-token transaction and row lock are kept here.
+
+The API uses Autofac through `AutofacServiceProviderFactory`. Registrations live in
+[`ApplicationModule`](src/QcJwtSign.Infrastructure/Services/ApplicationModule.cs):
+key and encryption services are singletons, while token issuance, authentication,
+and data access are scoped. Framework services and EF Core use `IServiceCollection`.
+Database initialization and seed data are handled by the infrastructure tier.
+
 ## Architecture
 
 ```

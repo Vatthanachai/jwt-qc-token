@@ -3,8 +3,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.HttpResults;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using QcJwtSign.Api.Data;
@@ -34,7 +32,7 @@ public static class ApiEndpoints
         var auth = app.MapGroup("/api/auth").WithTags("Auth");
 
         auth.MapPost("/register", async Task<Results<Created, Conflict<string>, ValidationProblem>> (
-            CredentialsRequest req, AppDbContext db, IPasswordHasher<AppUser> hasher, CancellationToken ct) =>
+            CredentialsRequest req, IUserAuthenticationService users, CancellationToken ct) =>
         {
             if (string.IsNullOrWhiteSpace(req.Username) || req.Password is not { Length: >= 8 })
                 return TypedResults.ValidationProblem(new Dictionary<string, string[]>
@@ -42,50 +40,45 @@ public static class ApiEndpoints
                     ["password"] = ["Username is required and password must be at least 8 characters."]
                 });
 
-            if (await db.Users.AnyAsync(u => u.Username == req.Username, ct))
+            if (!await users.RegisterAsync(req.Username, req.Password, ct))
                 return TypedResults.Conflict("Username already exists.");
 
-            var user = new AppUser { Username = req.Username, PasswordHash = "" };
-            user.PasswordHash = hasher.HashPassword(user, req.Password);
-            db.Users.Add(user);
-            await db.SaveChangesAsync(ct);
             return TypedResults.Created();
         }).WithSummary("Register a user");
 
         auth.MapPost("/token", async Task<Results<Ok<IssuedTokenResult>, UnauthorizedHttpResult>> (
-            CredentialsRequest req, AppDbContext db, IPasswordHasher<AppUser> hasher, TokenService tokens,
+            CredentialsRequest req, IUserAuthenticationService users, ITokenService tokens,
             HttpContext http, CancellationToken ct) =>
         {
             PreventTokenCaching(http);
-            var user = await db.Users.SingleOrDefaultAsync(u => u.Username == req.Username, ct);
-            if (user is null || hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) == PasswordVerificationResult.Failed)
-                return TypedResults.Unauthorized();
+            var user = await users.AuthenticateAsync(req.Username, req.Password, ct);
+            if (user is null) return TypedResults.Unauthorized();
 
             return TypedResults.Ok(await tokens.IssueAsync(user, AccessTokenFormat.Signed, ct));
         }).WithSummary("Login and get an ML-DSA signed JWT");
 
         auth.MapPost("/token/jwe", async Task<Results<Ok<IssuedTokenResult>, UnauthorizedHttpResult>> (
-            CredentialsRequest req, AppDbContext db, IPasswordHasher<AppUser> hasher, TokenService tokens,
+            CredentialsRequest req, IUserAuthenticationService users, ITokenService tokens,
             HttpContext http, CancellationToken ct) =>
         {
             PreventTokenCaching(http);
-            var user = await AuthenticateAsync(req, db, hasher, ct);
+            var user = await users.AuthenticateAsync(req.Username, req.Password, ct);
             if (user is null) return TypedResults.Unauthorized();
             return TypedResults.Ok(await tokens.IssueAsync(user, AccessTokenFormat.Jwe, ct));
         }).WithSummary("Login and issue an ML-DSA signed JWT encrypted as JWE for the local recipient");
 
         auth.MapPost("/token/pqc", async Task<Results<Ok<IssuedTokenResult>, UnauthorizedHttpResult>> (
-            CredentialsRequest req, AppDbContext db, IPasswordHasher<AppUser> hasher, TokenService tokens,
+            CredentialsRequest req, IUserAuthenticationService users, ITokenService tokens,
             HttpContext http, CancellationToken ct) =>
         {
             PreventTokenCaching(http);
-            var user = await AuthenticateAsync(req, db, hasher, ct);
+            var user = await users.AuthenticateAsync(req.Username, req.Password, ct);
             if (user is null) return TypedResults.Unauthorized();
             return TypedResults.Ok(await tokens.IssueAsync(user, AccessTokenFormat.Pqc, ct));
         }).WithSummary("Login and issue an ML-DSA signed JWT in a non-standard ML-KEM encrypted POC envelope");
 
         auth.MapPost("/refresh", async Task<Results<Ok<IssuedTokenResult>, UnauthorizedHttpResult>> (
-            RefreshRequest req, TokenService tokens, HttpContext http, CancellationToken ct) =>
+            RefreshRequest req, ITokenService tokens, HttpContext http, CancellationToken ct) =>
         {
             PreventTokenCaching(http);
             var result = await tokens.RefreshAsync(req.RefreshToken, ct);
@@ -122,7 +115,7 @@ public static class ApiEndpoints
                 DecodeSegment(req.Token, 1)));
         }).WithSummary("Validate any JWT against the published ML-DSA keys");
 
-        tokensGroup.MapPost("/verify/jwe", async (VerifyRequest req, EncryptedTokenValidator validator, CancellationToken ct) =>
+        tokensGroup.MapPost("/verify/jwe", async (VerifyRequest req, IEncryptedTokenValidator validator, CancellationToken ct) =>
         {
             var identity = await validator.ValidateJweAsync(req.Token, ct);
             return TypedResults.Ok(identity is null
@@ -130,7 +123,7 @@ public static class ApiEndpoints
                 : ValidEncryptedResponse(identity));
         }).WithSummary("Decrypt local JWE and validate its inner ML-DSA signature and claims");
 
-        tokensGroup.MapPost("/verify/pqc", async (VerifyRequest req, EncryptedTokenValidator validator, CancellationToken ct) =>
+        tokensGroup.MapPost("/verify/pqc", async (VerifyRequest req, IEncryptedTokenValidator validator, CancellationToken ct) =>
         {
             var identity = await validator.ValidatePqcAsync(req.Token, ct);
             return TypedResults.Ok(identity is null
@@ -138,20 +131,19 @@ public static class ApiEndpoints
                 : ValidEncryptedResponse(identity));
         }).WithSummary("Decrypt local ML-KEM POC envelope and validate its inner ML-DSA signature and claims");
 
-        tokensGroup.MapGet("/issued", async (AppDbContext db, CancellationToken ct, int take = 50) =>
-            TypedResults.Ok(await db.IssuedTokens.AsNoTracking().OrderByDescending(t => t.IssuedAt).Take(take).ToListAsync(ct)))
+        tokensGroup.MapGet("/issued", async (IApplicationStore store, CancellationToken ct, int take = 50) =>
+            TypedResults.Ok(await store.GetIssuedTokensAsync(take, ct)))
             .RequireAuthorization().WithSummary("Audit log of issued tokens (PostgreSQL)");
 
         var certs = app.MapGroup("/api/certificates").WithTags("Certificates");
 
-        certs.MapGet("/", async (AppDbContext db, CancellationToken ct) =>
-            TypedResults.Ok(await db.SigningKeys.AsNoTracking().OrderByDescending(k => k.CreatedAt)
+        certs.MapGet("/", async (IApplicationStore store, CancellationToken ct) =>
+            TypedResults.Ok((await store.GetSigningKeysAsync(ct))
                 .Select(k => new SigningKeyDto(k.Kid, k.Algorithm, k.Subject, k.Issuer, k.SerialNumber, k.NotBefore, k.NotAfter,
-                    k.IsActive, k.VaultSecretName, k.VaultSecretVersion, k.CreatedAt, k.RetiredAt))
-                .ToListAsync(ct)))
+                    k.IsActive, k.VaultSecretName, k.VaultSecretVersion, k.CreatedAt, k.RetiredAt)).ToList()))
             .WithSummary("List PQC signing certificates");
 
-        certs.MapPost("/rotate", async (SigningKeyService keys, CancellationToken ct) =>
+        certs.MapPost("/rotate", async (ISigningKeyService keys, CancellationToken ct) =>
         {
             var k = await keys.RotateAsync(ct);
             return TypedResults.Ok(new SigningKeyDto(k.Kid, k.Algorithm, k.Subject, k.Issuer, k.SerialNumber, k.NotBefore, k.NotAfter,
@@ -159,17 +151,17 @@ public static class ApiEndpoints
         }).RequireAuthorization(p => p.RequireRole("admin"))
           .WithSummary("Issue a new ML-DSA signing certificate (admin). Old keys stay valid for verification.");
 
-        certs.MapGet("/root-ca.pem", (SigningKeyService keys) =>
+        certs.MapGet("/root-ca.pem", (ISigningKeyService keys) =>
             TypedResults.Text(keys.RootCa.ExportCertificatePem(), "application/x-pem-file"))
             .WithSummary("Download the ML-DSA root CA certificate (public)");
 
-        certs.MapGet("/{kid}.pem", async Task<Results<ContentHttpResult, NotFound>> (string kid, AppDbContext db, CancellationToken ct) =>
+        certs.MapGet("/{kid}.pem", async Task<Results<ContentHttpResult, NotFound>> (string kid, IApplicationStore store, CancellationToken ct) =>
         {
-            var key = await db.SigningKeys.AsNoTracking().SingleOrDefaultAsync(k => k.Kid == kid, ct);
+            var key = await store.FindSigningKeyAsync(kid, ct);
             return key is null ? TypedResults.NotFound() : TypedResults.Text(key.CertificatePem, "application/x-pem-file");
         }).WithSummary("Download a signing certificate (public) by kid");
 
-        app.MapGet("/.well-known/jwks.json", (SigningKeyService keys) =>
+        app.MapGet("/.well-known/jwks.json", (ISigningKeyService keys) =>
         {
             // ML-DSA keys are published as "AKP" (Algorithm Key Pair) JWKs, see draft-ietf-cose-dilithium.
             var jwks = keys.ValidationKeys.Select(x509Key =>
@@ -188,16 +180,6 @@ public static class ApiEndpoints
             }).ToList();
             return TypedResults.Ok(new { keys = jwks });
         }).WithTags("Discovery").WithSummary("JWKS with ML-DSA public keys (kty = AKP)");
-    }
-
-    private static async Task<AppUser?> AuthenticateAsync(
-        CredentialsRequest req, AppDbContext db, IPasswordHasher<AppUser> hasher, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(req.Username) || string.IsNullOrEmpty(req.Password))
-            return null;
-        var user = await db.Users.SingleOrDefaultAsync(u => u.Username == req.Username, ct);
-        return user is not null && hasher.VerifyHashedPassword(user, user.PasswordHash, req.Password) != PasswordVerificationResult.Failed
-            ? user : null;
     }
 
     private static void PreventTokenCaching(HttpContext http)

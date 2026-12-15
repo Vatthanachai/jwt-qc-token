@@ -1,5 +1,8 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/QcJwtSign.Api/QcJwtSign.Api.csproj" />
+    <Project Path="src/QcJwtSign.Domain/QcJwtSign.Domain.csproj" />
+    <Project Path="src/QcJwtSign.Application/QcJwtSign.Application.csproj" />
+    <Project Path="src/QcJwtSign.Infrastructure/QcJwtSign.Infrastructure.csproj" />
   </Folder>
 </Solution>

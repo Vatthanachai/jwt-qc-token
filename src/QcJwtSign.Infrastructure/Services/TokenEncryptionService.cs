@@ -8,7 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 namespace QcJwtSign.Api.Services;
 
 /// <summary>Local recipient keys and encryption for the interoperability POC.</summary>
-public sealed class TokenEncryptionService(SecretClient vault) : IDisposable
+public sealed class TokenEncryptionService(SecretClient vault) : ITokenEncryptionService, IDisposable
 {
     private const string RsaSecret = "qc-jwt-recipient-rsa";
     private const string KemSecret = "qc-jwt-recipient-mlkem768";
@@ -42,21 +42,21 @@ public sealed class TokenEncryptionService(SecretClient vault) : IDisposable
         return MLKem.ImportPkcs8PrivateKey(await GetPrivateKeyAsync(true, ct));
     }
 
-    public static string EncryptJwe(string signedToken, RSA recipient)
+    public string EncryptJwe(string signedToken, RSA recipient)
     {
         var credentials = new EncryptingCredentials(
             new RsaSecurityKey(recipient), SecurityAlgorithms.RsaOAEP, SecurityAlgorithms.Aes256CbcHmacSha512);
         return Handler.EncryptToken(signedToken, credentials);
     }
 
-    public static string DecryptJwe(string token, RSA recipient) =>
+    public string DecryptJwe(string token, RSA recipient) =>
         Handler.DecryptToken(Handler.ReadJsonWebToken(token), new TokenValidationParameters
         {
             TokenDecryptionKey = new RsaSecurityKey(recipient),
             ValidAlgorithms = [SecurityAlgorithms.RsaOAEP, SecurityAlgorithms.Aes256CbcHmacSha512]
         });
 
-    public static string EncryptPqc(string signedToken, MLKem recipient)
+    public string EncryptPqc(string signedToken, MLKem recipient)
     {
         recipient.Encapsulate(out var encapsulation, out var secret);
         var key = HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 32, encapsulation, Context);
@@ -78,7 +78,7 @@ public sealed class TokenEncryptionService(SecretClient vault) : IDisposable
         }
     }
 
-    public static string DecryptPqc(string token, MLKem recipient)
+    public string DecryptPqc(string token, MLKem recipient)
     {
         var parts = token.Split('.');
         if (parts.Length != 5 || parts[0] != KemVersion)

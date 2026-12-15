@@ -8,9 +8,9 @@ using Microsoft.IdentityModel.Tokens;
 namespace QcJwtSign.Api.Services;
 
 public sealed class EncryptedTokenValidator(
-    TokenEncryptionService encryption,
+    ITokenEncryptionService encryption,
     IOptionsMonitor<JwtBearerOptions> jwt,
-    ILogger<EncryptedTokenValidator> logger)
+    ILogger<EncryptedTokenValidator> logger) : IEncryptedTokenValidator
 {
     public Task<ClaimsIdentity?> ValidateAsync(string token, CancellationToken ct) =>
         token.StartsWith("qc-pqc-v1.", StringComparison.Ordinal)
@@ -30,7 +30,7 @@ public sealed class EncryptedTokenValidator(
         string inner;
         try
         {
-            inner = TokenEncryptionService.DecryptJwe(token, rsa);
+            inner = encryption.DecryptJwe(token, rsa);
         }
         catch (Exception ex) when (ex is SecurityTokenException or ArgumentException or FormatException or CryptographicException)
         {
@@ -54,7 +54,7 @@ public sealed class EncryptedTokenValidator(
         string inner;
         try
         {
-            inner = TokenEncryptionService.DecryptPqc(token, kem);
+            inner = encryption.DecryptPqc(token, kem);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or CryptographicException)
         {

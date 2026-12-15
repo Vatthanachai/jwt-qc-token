@@ -10,7 +10,7 @@ namespace QcJwtSign.Api.Services;
 /// Key Vault "keys"/"certificates" APIs (real Azure and emulators) don't support ML-DSA yet,
 /// so the PFX is kept as a secret with the same content type Key Vault uses for certificate-backed secrets.
 /// </summary>
-public sealed class KeyVaultCertificateStore(SecretClient client, ILogger<KeyVaultCertificateStore> logger)
+public sealed class KeyVaultCertificateStore(SecretClient client, ILogger<KeyVaultCertificateStore> logger) : ICertificateStore
 {
     public const string PfxContentType = "application/x-pkcs12";
 

@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/QcJwtSign.Api/QcJwtSign.Api.csproj" />
+  </Folder>
+</Solution>

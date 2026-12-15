@@ -1,0 +1,42 @@
+name: qc-jwt-sign
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: qcjwt
+      POSTGRES_USER: qcjwt
+      POSTGRES_PASSWORD: qcjwt_dev_password
+    ports:
+      - "5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qcjwt -d qcjwt"]
+      interval: 5s
+      retries: 10
+
+  # Azure Key Vault emulator (Lowkey Vault) - https://github.com/nagyesta/lowkey-vault
+  # 8443 = Key Vault REST API (HTTPS, self-signed), 8080 = fake Managed Identity token endpoint
+  # Persistence: contents are exported to /data after each change and re-imported on start-up.
+  # Default vaults are only auto-created on the first start (before an export file exists).
+  keyvault:
+    image: nagyesta/lowkey-vault:7.4.38
+    entrypoint:
+      - sh
+      - -c
+      - |
+        ARGS="--LOWKEY_VAULT_RELAXED_PORTS=true --LOWKEY_EXPORT_LOCATION=/data/vault-export.json"
+        if [ -s /data/vault-export.json ]; then
+          ARGS="$$ARGS --LOWKEY_VAULT_NAMES=- --LOWKEY_IMPORT_LOCATION=/data/vault-export.json"
+        fi
+        exec java $$JAVA_OPTS -jar /lowkey-vault.jar $$ARGS
+    ports:
+      - "8443:8443"
+      - "8080:8080"
+    volumes:
+      - kvdata:/data
+
+volumes:
+  pgdata:
+  kvdata:

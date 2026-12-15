@@ -1,0 +1,1420 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Post-Quantum JWT Signing &amp; Encryption – POC</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #121a33;
+    --panel-2: #18223f;
+    --text: #e6eaf5;
+    --muted: #9aa6c4;
+    --accent: #7c5cff;
+    --accent-2: #22d3ee;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --bad: #f87171;
+    --code-bg: #0a0f1e;
+    --border: #26325a;
+    --font: "Segoe UI", "Noto Sans Thai", "Leelawadee UI", Tahoma, sans-serif;
+    --mono: "Cascadia Code", "Consolas", "Menlo", monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); }
+  body { overflow: hidden; }
+
+  .deck { position: relative; width: 100vw; height: 100vh; }
+  .slide {
+    position: absolute; inset: 0;
+    padding: 4.5vh 6vw 7vh;
+    display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden; transform: translateX(30px);
+    transition: opacity .35s ease, transform .35s ease, visibility .35s;
+    background:
+      radial-gradient(1200px 600px at 110% -10%, rgba(124,92,255,.18), transparent 60%),
+      radial-gradient(900px 500px at -10% 110%, rgba(34,211,238,.10), transparent 60%),
+      var(--bg);
+    overflow-y: auto;
+  }
+  .slide.active { opacity: 1; visibility: visible; transform: none; }
+  .slide.prev { transform: translateX(-30px); }
+
+  h1 { font-size: clamp(30px, 4.4vw, 60px); margin: 0 0 .3em; line-height: 1.15; }
+  h2 { font-size: clamp(22px, 2.6vw, 38px); margin: 0 0 .6em; display: flex; align-items: center; gap: .5em; }
+  h2 .num { font-size: .55em; color: var(--accent-2); border: 1px solid var(--accent-2); border-radius: 999px; padding: .15em .7em; font-weight: 600; }
+  h3 { font-size: clamp(16px, 1.5vw, 22px); margin: .2em 0 .5em; color: var(--accent-2); }
+  p, li { font-size: clamp(14px, 1.35vw, 20px); line-height: 1.6; }
+  ul { margin: .2em 0; padding-left: 1.2em; }
+  li { margin: .25em 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: .85em; }
+  .tiny { font-size: clamp(11px, .95vw, 14px); }
+  a { color: var(--accent-2); }
+  strong { color: #fff; }
+
+  .grid { display: grid; gap: 1.6vw; }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g-60-40 { grid-template-columns: 3fr 2fr; }
+  .g-40-60 { grid-template-columns: 2fr 3fr; }
+  @media (max-width: 900px) { .g2, .g3, .g4, .g-60-40, .g-40-60 { grid-template-columns: 1fr; } }
+
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--border); border-radius: 14px; padding: 1.1em 1.3em;
+  }
+  .card h3 { margin-top: 0; }
+  .card.accent { border-color: var(--accent); }
+  .card.ok { border-color: rgba(52,211,153,.6); }
+  .card.warn { border-color: rgba(251,191,36,.6); }
+  .card.bad { border-color: rgba(248,113,113,.6); }
+
+  .big-num { font-size: clamp(28px, 3.6vw, 52px); font-weight: 700; color: var(--accent-2); line-height: 1.1; }
+  .big-num small { font-size: .45em; color: var(--muted); font-weight: 400; }
+
+  table { width: 100%; border-collapse: collapse; font-size: clamp(12px, 1.15vw, 17px); }
+  th, td { padding: .5em .7em; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { color: var(--accent-2); font-weight: 600; background: rgba(34,211,238,.06); }
+  tr.em td { background: rgba(124,92,255,.12); }
+  td.r, th.r { text-align: right; font-variant-numeric: tabular-nums; }
+
+  pre {
+    margin: 0; background: var(--code-bg); border: 1px solid var(--border); border-radius: 12px;
+    padding: 1em 1.2em; overflow: auto; font-family: var(--mono);
+    font-size: clamp(11px, 1.02vw, 15.5px); line-height: 1.55; color: #d6def5;
+  }
+  code { font-family: var(--mono); font-size: .92em; background: rgba(124,92,255,.15); padding: .05em .35em; border-radius: 5px; }
+  pre code { background: none; padding: 0; font-size: inherit; }
+  .kw { color: #c792ea; } .ty { color: #82aaff; } .st { color: #c3e88d; } .cm { color: #6b7a9e; font-style: italic; } .nu { color: #f78c6c; } .fn { color: #ffcb6b; }
+
+  .pill { display: inline-block; padding: .2em .75em; border-radius: 999px; font-size: .8em; font-weight: 600; margin: 0 .3em .3em 0; border: 1px solid var(--border); background: var(--panel); }
+  .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.5); }
+  .pill.warn { color: var(--warn); border-color: rgba(251,191,36,.5); }
+  .pill.bad { color: var(--bad); border-color: rgba(248,113,113,.5); }
+  .pill.ac { color: var(--accent-2); border-color: rgba(34,211,238,.5); }
+
+  .title-slide { justify-content: center; }
+  .title-slide .tag { color: var(--accent-2); letter-spacing: .2em; text-transform: uppercase; font-weight: 600; font-size: clamp(12px, 1.1vw, 16px); }
+  .title-slide .sub { font-size: clamp(16px, 1.8vw, 26px); color: var(--muted); max-width: 60ch; }
+  .gradient-text { background: linear-gradient(90deg, #fff, var(--accent-2) 55%, var(--accent)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+  .diagram { width: 100%; height: auto; max-height: 72vh; }
+  .diagram text { font-family: var(--font); fill: var(--text); }
+  .diagram .lbl { font-size: 13px; fill: var(--muted); }
+  .diagram .ttl { font-size: 16px; font-weight: 700; }
+  .diagram .box { fill: var(--panel); stroke: var(--border); stroke-width: 1.5; }
+  .diagram .box.a { stroke: var(--accent); }
+  .diagram .box.c { stroke: var(--accent-2); }
+  .diagram .box.g { stroke: var(--ok); }
+  .diagram .arrow { stroke: var(--accent-2); stroke-width: 2; fill: none; marker-end: url(#ah); }
+  .diagram .arrow.p { stroke: var(--accent); marker-end: url(#ahp); }
+
+  .steps { counter-reset: s; list-style: none; padding: 0; margin: 0; }
+  .steps li { counter-increment: s; position: relative; padding: .55em .8em .55em 3em; margin: .45em 0; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+  .steps li::before { content: counter(s); position: absolute; left: .8em; top: 50%; transform: translateY(-50%); width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .85em; }
+
+  .bar { height: 1.1em; border-radius: 6px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); display: inline-block; vertical-align: middle; min-width: 3px; }
+  .bar.rsa { background: linear-gradient(90deg, #64748b, #94a3b8); }
+
+  .chart { display: grid; grid-template-columns: 7.5em 1fr 6.5em; gap: .35em .7em; align-items: center; font-size: clamp(11px, 1vw, 15px); }
+  .chart .lbl { color: var(--muted); white-space: nowrap; }
+  .chart .lbl.pqc { color: var(--text); font-weight: 600; }
+  .chart .val { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chart .track { background: rgba(255,255,255,.04); border-radius: 6px; }
+  .chart .bar { display: block; height: 1em; }
+  .legend { display: flex; gap: 1.2em; font-size: clamp(11px, .95vw, 14px); color: var(--muted); }
+  .legend i { display: inline-block; width: .9em; height: .9em; border-radius: 3px; vertical-align: -.1em; margin-right: .35em; }
+
+  .progress { position: fixed; left: 0; top: 0; height: 4px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; z-index: 10; }
+  .footer { position: fixed; left: 0; right: 0; bottom: 0; height: 5vh; min-height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 2vw; color: var(--muted); font-size: 13px; z-index: 10; pointer-events: none; background: linear-gradient(rgba(11,16,32,0), rgba(11,16,32,.95) 45%); }
+  .footer .nav { pointer-events: auto; display: flex; gap: 6px; }
+  .footer button { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 4px 12px; cursor: pointer; font-size: 14px; }
+  .footer button:hover { border-color: var(--accent-2); }
+
+  .toc { position: fixed; inset: 0; background: rgba(5,8,18,.94); z-index: 20; display: none; padding: 5vh 6vw; overflow: auto; }
+  .toc.open { display: block; }
+  .toc ol { columns: 2; column-gap: 4vw; font-size: 18px; }
+  .toc li { cursor: pointer; padding: .25em 0; break-inside: avoid; }
+  .toc li:hover { color: var(--accent-2); }
+
+  @media print {
+    @page { size: landscape; margin: 0; }
+    body { overflow: visible; }
+    .deck { height: auto; }
+    .slide { position: relative; opacity: 1; visibility: visible; transform: none; page-break-after: always; min-height: 100vh; overflow: visible; }
+    .progress, .footer, .toc { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="progress" id="progress"></div>
+
+<div class="deck" id="deck">
+
+<!-- Title -->
+<section class="slide title-slide" data-title="Title">
+  <div class="tag">Proof of Concept · .NET 10</div>
+  <h1 class="gradient-text">Post-Quantum JWT<br>Signing &amp; Encryption POC</h1>
+  <p class="sub">Sign / validate ด้วย ML-DSA certificate และทดลอง encrypt แบบ JWE กับ ML-KEM บน ASP.NET Core Web API + PostgreSQL + Azure Key Vault emulator</p>
+  <div style="margin-top:2em">
+    <span class="pill ac">.NET 10</span>
+    <span class="pill ac">ML-DSA-65 / ML-DSA-87</span>
+    <span class="pill ac">JWE / ML-KEM-768</span>
+    <span class="pill ac">X.509 PQC Certificate</span>
+    <span class="pill ac">Lowkey Vault (Docker)</span>
+    <span class="pill ac">PostgreSQL 17</span>
+    <span class="pill ac">Scalar</span>
+  </div>
+  <p class="muted small" style="margin-top:3em">กด <code>→</code> / <code>Space</code> ไปต่อ · <code>←</code> ย้อนกลับ · <code>T</code> สารบัญ · <code>F</code> เต็มจอ · <code>Ctrl+P</code> export PDF</p>
+</section>
+
+<!-- Agenda -->
+<section class="slide" data-title="Agenda">
+  <h2>Agenda</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>ทำไม &amp; อะไร</h3>
+      <ul>
+        <li>ภัยของ Quantum computer ต่อ JWT</li>
+        <li>มาตรฐาน NIST PQC (FIPS 203/204/205)</li>
+        <li>ML-DSA เทียบกับ RS256 / ES256</li>
+        <li>RSA-2048 / RSA-4096 vs Quantum cert (ขนาด &amp; ความเร็ว)</li>
+        <li>สิ่งที่ .NET 10 รองรับ</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Implementation</h3>
+      <ul>
+        <li>Architecture &amp; Tech stack</li>
+        <li>PQC Certificate hierarchy &amp; การสร้าง cert</li>
+        <li>การจัดเก็บ cert ใน Key Vault emulator</li>
+        <li>JWT sign / validate / JWKS / key rotation</li>
+        <li>Sign + encryption: JWE และ ML-KEM POC</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>ผลลัพธ์</h3>
+      <ul>
+        <li>ผลการทดสอบ end-to-end</li>
+        <li>ขนาด token &amp; ผลกระทบ</li>
+        <li>Compress JWT ได้ไหม?</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>ข้อจำกัด &amp; ก้าวต่อไป</h3>
+      <ul>
+        <li>Limitations ของ POC</li>
+        <li>Roadmap สู่ Production</li>
+        <li>วิธีรัน POC</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Why PQC -->
+<section class="slide" data-title="ทำไมต้อง Post-Quantum?">
+  <h2><span class="num">01</span> ทำไมต้อง Post-Quantum?</h2>
+  <div class="grid g-60-40">
+    <div>
+      <p><strong>Shor's algorithm</strong> บน quantum computer ที่ใหญ่พอ (CRQC – Cryptographically Relevant Quantum Computer) แก้ปัญหา <em>integer factorization</em> และ <em>discrete logarithm</em> ได้ใน polynomial time → private key คำนวณกลับจาก public key ได้</p>
+      <table>
+        <tr><th>Algorithm</th><th>ใช้ใน JWT</th><th>เมื่อมี CRQC</th></tr>
+        <tr><td>RSA (RS256, PS256)</td><td>ใช้มากที่สุด</td><td><span class="pill bad">Broken</span></td></tr>
+        <tr><td>ECDSA (ES256)</td><td>✓</td><td><span class="pill bad">Broken</span></td></tr>
+        <tr><td>EdDSA (Ed25519)</td><td>✓</td><td><span class="pill bad">Broken</span></td></tr>
+        <tr><td>HMAC (HS256)</td><td>symmetric</td><td><span class="pill warn">Grover: security ลดลงครึ่งหนึ่ง</span></td></tr>
+        <tr class="em"><td><strong>ML-DSA</strong> (lattice)</td><td>ใหม่</td><td><span class="pill ok">Quantum-resistant</span></td></tr>
+      </table>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card warn">
+        <h3>"Trust now, forge later"</h3>
+        <p class="small">สำหรับ <strong>signature</strong> ความเสี่ยงคือการ<em>ปลอม</em> token / cert เมื่อ private key ถูกคำนวณจาก public key ที่เผยแพร่ใน JWKS อยู่แล้ว — โดยเฉพาะ Root CA ที่อายุ 10–20 ปี และระบบที่ deploy วันนี้แล้วใช้ต่อหลายปี</p>
+      </div>
+      <div class="card">
+        <h3>Timeline ที่ควรรู้</h3>
+        <ul class="small">
+          <li>NIST FIPS 203/204/205 ประกาศ ส.ค. 2024</li>
+          <li>NIST IR 8547 (draft): deprecate RSA/ECC 112-bit ปี 2030, disallow ปี 2035</li>
+          <li>NSA CNSA 2.0: เปลี่ยนไปใช้ PQC ภายในช่วงปี 2030–2033</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- NIST -->
+<section class="slide" data-title="มาตรฐาน NIST PQC">
+  <h2><span class="num">02</span> มาตรฐาน NIST Post-Quantum</h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>FIPS 203 · ML-KEM</h3>
+      <p class="small">Module-Lattice Key Encapsulation (เดิม CRYSTALS-Kyber)</p>
+      <p class="small muted">ใช้แลกเปลี่ยน key / encryption (เช่น TLS hybrid key exchange)</p>
+      <span class="pill">ไม่ใช่ signature</span>
+    </div>
+    <div class="card accent">
+      <h3>FIPS 204 · ML-DSA ★</h3>
+      <p class="small">Module-Lattice Digital Signature (เดิม CRYSTALS-Dilithium)</p>
+      <p class="small muted">Signature ทั่วไป: เร็ว, key/signature ขนาดกลาง — <strong>ตัวที่ใช้ใน POC นี้</strong></p>
+      <span class="pill ok">JWT signing</span><span class="pill ok">X.509</span>
+    </div>
+    <div class="card">
+      <h3>FIPS 205 · SLH-DSA</h3>
+      <p class="small">Stateless Hash-based Signature (เดิม SPHINCS+)</p>
+      <p class="small muted">อิงแค่ความปลอดภัยของ hash แต่ signature ใหญ่ (~7–50 KB) และ sign ช้า เหมาะกับ Root CA / firmware</p>
+      <span class="pill warn">ไม่เหมาะกับ JWT</span>
+    </div>
+  </div>
+  <div class="card" style="margin-top:1.6vw">
+    <h3>.NET 10: PQC ใน <code>System.Security.Cryptography</code></h3>
+    <div class="grid g4 small">
+      <div><code>MLKem</code><br><span class="muted">FIPS 203</span></div>
+      <div><code>MLDsa</code><br><span class="muted">FIPS 204 · [Experimental] SYSLIB5006</span></div>
+      <div><code>SlhDsa</code><br><span class="muted">FIPS 205 · [Experimental]</span></div>
+      <div><code>CompositeMLDsa</code><br><span class="muted">Hybrid ML-DSA + RSA (IETF draft)</span></div>
+    </div>
+    <p class="small muted" style="margin-top:.8em">ต้องมี OS crypto ที่รองรับ: <strong>Windows CNG ที่มี PQC</strong> หรือ <strong>OpenSSL ≥ 3.5</strong> บน Linux — ตรวจด้วย <code>MLDsa.IsSupported</code></p>
+  </div>
+</section>
+
+<!-- ML-DSA vs classic -->
+<section class="slide" data-title="ML-DSA vs RSA/ECDSA">
+  <h2><span class="num">03</span> ML-DSA เทียบกับ Algorithm เดิม</h2>
+  <table>
+    <tr><th>Algorithm</th><th>Security</th><th class="r">Public key</th><th class="r">Signature</th><th style="width:28%">Signature size (เทียบ)</th><th>Quantum-safe</th></tr>
+    <tr><td>ES256 (P-256)</td><td>classical 128-bit</td><td class="r">64 B</td><td class="r">64 B</td><td><span class="bar" style="width:1.4%"></span></td><td><span class="pill bad">✗</span></td></tr>
+    <tr><td>RS256 (RSA-2048)</td><td>classical 112-bit</td><td class="r">256 B</td><td class="r">256 B</td><td><span class="bar" style="width:5.5%"></span></td><td><span class="pill bad">✗</span></td></tr>
+    <tr><td>ML-DSA-44</td><td>NIST Level 2</td><td class="r">1,312 B</td><td class="r">2,420 B</td><td><span class="bar" style="width:52%"></span></td><td><span class="pill ok">✓</span></td></tr>
+    <tr class="em"><td><strong>ML-DSA-65</strong> (JWT signing)</td><td>NIST Level 3</td><td class="r">1,952 B</td><td class="r">3,309 B</td><td><span class="bar" style="width:71.5%"></span></td><td><span class="pill ok">✓</span></td></tr>
+    <tr class="em"><td><strong>ML-DSA-87</strong> (Root CA)</td><td>NIST Level 5</td><td class="r">2,592 B</td><td class="r">4,627 B</td><td><span class="bar" style="width:100%"></span></td><td><span class="pill ok">✓</span></td></tr>
+  </table>
+  <div class="grid g3" style="margin-top:1.6vw">
+    <div class="card"><h3>ML-DSA-65 สำหรับ JWT</h3><p class="small">สมดุลระหว่างความปลอดภัย (Level 3 ≈ AES-192) กับขนาด token ที่ต้องส่งทุก request</p></div>
+    <div class="card"><h3>ML-DSA-87 สำหรับ Root CA</h3><p class="small">Root CA อายุยาว (10 ปี) และ sign ไม่บ่อย จึงใช้ระดับสูงสุด (Level 5, ตรงกับ CNSA 2.0) ได้โดยไม่กระทบ performance</p></div>
+    <div class="card"><h3>Performance</h3><p class="small">ML-DSA sign/verify เร็วระดับเดียวกับหรือเร็วกว่า RSA — ปัญหาหลักคือ<strong>ขนาด</strong> ไม่ใช่ CPU</p></div>
+  </div>
+</section>
+
+<!-- RSA vs PQC: overview -->
+<section class="slide" data-title="RSA-2048 / 4096 vs Quantum Cert: ภาพรวม">
+  <h2><span class="num">03.1</span> RSA-2048 / RSA-4096 vs Quantum Certificate (POC)</h2>
+  <table>
+    <tr><th>หัวข้อ</th><th>RSA-2048</th><th>RSA-4096</th><th>ML-DSA-65<br><span class="tiny muted">POC: JWT signing cert</span></th><th>ML-DSA-87<br><span class="tiny muted">POC: Root CA</span></th></tr>
+    <tr><td>พื้นฐานทางคณิตศาสตร์</td><td colspan="2">Integer factorization</td><td colspan="2">Module lattice (MLWE / MSIS)</td></tr>
+    <tr><td>Classical security</td><td>~112-bit</td><td>~140–150-bit</td><td>NIST Level 3 (≈ AES-192)</td><td>NIST Level 5 (≈ AES-256)</td></tr>
+    <tr><td>เมื่อมี quantum computer (Shor)</td><td><span class="pill bad">Broken</span></td><td><span class="pill bad">Broken</span><br><span class="tiny muted">key ใหญ่ขึ้นแค่ต้องใช้ qubit มากขึ้น</span></td><td><span class="pill ok">Quantum-safe</span></td><td><span class="pill ok">Quantum-safe</span></td></tr>
+    <tr><td>สถานะตาม NIST IR 8547 (draft)</td><td>deprecated 2030, disallowed 2035</td><td>disallowed 2035</td><td colspan="2">มาตรฐาน FIPS 204 (ส.ค. 2024)</td></tr>
+    <tr><td>JWS <code>alg</code></td><td><code>RS256</code> / <code>PS256</code></td><td><code>RS256</code> / <code>PS256</code></td><td><code>ML-DSA-65</code> (draft)</td><td><code>ML-DSA-87</code> (draft)</td></tr>
+    <tr><td>JWK</td><td colspan="2"><code>kty: RSA</code> (<code>n</code>, <code>e</code>)</td><td colspan="2"><code>kty: AKP</code> (<code>pub</code>) — draft</td></tr>
+    <tr><td>รองรับในระบบปัจจุบัน</td><td colspan="2">ทุก library / IdP / browser / HSM / Key Vault</td><td colspan="2">.NET 10, OpenSSL 3.5+, IdentityModel 8.19+ · ยังไม่มีใน Key Vault / browser</td></tr>
+    <tr class="em"><td><strong>ขนาด JWT (POC)</strong></td><td class="r">893</td><td class="r">1,234</td><td class="r"><strong>4,968</strong></td><td class="r">6,726</td></tr>
+  </table>
+  <div class="grid g3" style="margin-top:1.4vw">
+    <div class="card warn"><p class="small" style="margin:0"><strong>RSA-4096 ไม่ใช่ทางออก</strong> — เพิ่มความปลอดภัยเชิง classical เล็กน้อย แต่ Shor's algorithm ยัง break ได้ และช้ากว่า RSA-2048 มาก</p></div>
+    <div class="card ok"><p class="small" style="margin:0"><strong>ML-DSA-65</strong> ปลอดภัยกว่าทั้งสองแบบ และ sign เร็วกว่า RSA-4096 ~6.5 เท่า แลกกับ token ใหญ่ขึ้น ~4–5.6 เท่า</p></div>
+    <div class="card"><p class="small" style="margin:0">ตัวเลขในหน้านี้และ 2 หน้าถัดไปได้จากการวัดจริงด้วยโค้ดและ cert profile เดียวกับ POC</p></div>
+  </div>
+</section>
+
+<!-- RSA vs PQC: sizes -->
+<section class="slide" data-title="RSA vs Quantum Cert: ขนาด">
+  <h2><span class="num">03.2</span> เปรียบเทียบขนาด (bytes)</h2>
+  <div class="legend" style="margin-bottom:1em"><span><i style="background:#94a3b8"></i>RSA</span><span><i style="background:linear-gradient(90deg,#7c5cff,#22d3ee)"></i>ML-DSA (Quantum cert ใน POC)</span></div>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Signature</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:5.5%"></span></span><span class="val">256</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:11.1%"></span></span><span class="val">512</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:71.5%"></span></span><span class="val">3,309</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:100%"></span></span><span class="val">4,627</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Public key (SubjectPublicKeyInfo)</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:11.2%"></span></span><span class="val">294</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:21%"></span></span><span class="val">550</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:75.5%"></span></span><span class="val">1,974</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:100%"></span></span><span class="val">2,614</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>X.509 certificate (DER, self-signed)</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:10%"></span></span><span class="val">742</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:16.9%"></span></span><span class="val">1,254</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:73.6%"></span></span><span class="val">5,470</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:100%"></span></span><span class="val">7,429</span>
+      </div>
+      <p class="tiny muted" style="margin:.6em 0 0">signing cert จริงใน POC ใหญ่กว่านี้ (PEM 9.4 KB) เพราะ Root CA sign ด้วย ML-DSA-87</p>
+    </div>
+    <div class="card accent">
+      <h3>JWT access token (chars, payload เดียวกัน)</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:13.3%"></span></span><span class="val">893</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:18.3%"></span></span><span class="val">1,234</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:73.9%"></span></span><span class="val">4,968</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:100%"></span></span><span class="val">6,726</span>
+      </div>
+      <p class="tiny muted" style="margin:.6em 0 0">ML-DSA-65 ใหญ่กว่า RSA-2048 5.6× และใหญ่กว่า RSA-4096 4.0×</p>
+    </div>
+  </div>
+  <p class="tiny muted" style="margin-top:1em">Private key (PKCS#8): RSA-2048 1,217 B · RSA-4096 2,375 B · ML-DSA 54 B (.NET export แบบ seed 32 bytes แล้วขยายเป็น key เต็มตอนใช้งาน) · PFX: 2,556 / 4,220 / 6,120 / 8,072 B</p>
+</section>
+
+<!-- RSA vs PQC: performance -->
+<section class="slide" data-title="RSA vs Quantum Cert: Performance">
+  <h2><span class="num">03.3</span> เปรียบเทียบความเร็ว</h2>
+  <div class="legend" style="margin-bottom:1em"><span><i style="background:#94a3b8"></i>RSA</span><span><i style="background:linear-gradient(90deg,#7c5cff,#22d3ee)"></i>ML-DSA</span><span>· ค่าเฉลี่ยต่อครั้ง ยิ่งสั้นยิ่งเร็ว</span></div>
+  <div class="grid g3">
+    <div class="card">
+      <h3>Key generation</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:14.3%"></span></span><span class="val">43.6 ms</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:100%"></span></span><span class="val">304.5 ms</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:.2%"></span></span><span class="val">0.59 ms</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:.3%"></span></span><span class="val">0.80 ms</span>
+      </div>
+      <p class="tiny muted" style="margin:.6em 0 0">ML-DSA สร้าง key เร็วกว่า RSA-4096 ~500 เท่า ทำให้ rotate บ่อยได้</p>
+    </div>
+    <div class="card accent">
+      <h3>Sign (ออก JWT)</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:14.3%"></span></span><span class="val">398 µs</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:100%"></span></span><span class="val">2,780 µs</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:15.4%"></span></span><span class="val">429 µs</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:15.8%"></span></span><span class="val">438 µs</span>
+      </div>
+      <p class="tiny muted" style="margin:.6em 0 0">ML-DSA-65 เร็วใกล้เคียง RSA-2048 และเร็วกว่า RSA-4096 ~6.5 เท่า</p>
+    </div>
+    <div class="card">
+      <h3>Verify (validate JWT)</h3>
+      <div class="chart">
+        <span class="lbl">RSA-2048</span><span class="track"><span class="bar rsa" style="width:19.6%"></span></span><span class="val">12.6 µs</span>
+        <span class="lbl">RSA-4096</span><span class="track"><span class="bar rsa" style="width:80.5%"></span></span><span class="val">51.7 µs</span>
+        <span class="lbl pqc">ML-DSA-65</span><span class="track"><span class="bar" style="width:70.4%"></span></span><span class="val">45.2 µs</span>
+        <span class="lbl pqc">ML-DSA-87</span><span class="track"><span class="bar" style="width:100%"></span></span><span class="val">64.2 µs</span>
+      </div>
+      <p class="tiny muted" style="margin:.6em 0 0">RSA verify เร็วมาก (e = 65537) · ML-DSA-65 ช้ากว่า RSA-2048 3.6 เท่า แต่ยังต่ำกว่า 0.1 ms</p>
+    </div>
+  </div>
+  <div class="grid g2" style="margin-top:1.4vw">
+    <div class="card ok">
+      <h3>สรุป</h3>
+      <ul class="small">
+        <li>ฝั่งออก token: ML-DSA-65 ≈ RSA-2048 และเร็วกว่า RSA-4096 มาก</li>
+        <li>ฝั่ง validate: ช้ากว่า RSA-2048 แต่ ~45 µs ต่อ request ยังน้อยมากเมื่อเทียบกับ network / DB</li>
+        <li><strong>ต้นทุนจริงของ PQC คือขนาด</strong> (token / cert / bandwidth) ไม่ใช่ CPU</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>สภาพแวดล้อมที่ใช้วัด</h3>
+      <p class="tiny" style="margin:0">Intel Core Ultra 5 225H · Windows build 26200 (CNG) · .NET 10 Release · single thread · RSA ใช้ PKCS#1 v1.5 + SHA-256 (RS256) · ML-DSA แบบ pure · sign 500 ครั้ง, verify 5,000 ครั้ง, warm-up 50 ครั้ง · ข้อมูล 600 bytes ≈ header + payload ของ JWT<br><span class="muted">ตัวเลขใช้เปรียบเทียบสัดส่วน ค่าจริงขึ้นกับ CPU / OS / crypto library</span></p>
+    </div>
+  </div>
+</section>
+
+<!-- Architecture -->
+<section class="slide" data-title="Architecture">
+  <h2><span class="num">04</span> Architecture</h2>
+  <svg class="diagram" viewBox="0 0 1100 460" preserveAspectRatio="xMidYMid meet">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#22d3ee"/></marker>
+      <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#7c5cff"/></marker>
+    </defs>
+    <rect class="box" x="20" y="170" width="170" height="110" rx="12"/>
+    <text class="ttl" x="105" y="215" text-anchor="middle">Client</text>
+    <text class="lbl" x="105" y="240" text-anchor="middle">Scalar UI / curl</text>
+    <text class="lbl" x="105" y="260" text-anchor="middle">Resource API</text>
+
+    <rect class="box a" x="280" y="40" width="440" height="380" rx="14"/>
+    <text class="ttl" x="500" y="72" text-anchor="middle">QcJwtSign.Api (.NET 10, host Windows)</text>
+    <rect class="box" x="305" y="95" width="190" height="70" rx="10"/>
+    <text x="400" y="125" text-anchor="middle" font-size="14">Auth endpoints</text>
+    <text class="lbl" x="400" y="146" text-anchor="middle">/api/auth/token</text>
+    <rect class="box" x="505" y="95" width="190" height="70" rx="10"/>
+    <text x="600" y="125" text-anchor="middle" font-size="14">JwtBearer</text>
+    <text class="lbl" x="600" y="146" text-anchor="middle">validate ML-DSA</text>
+    <rect class="box c" x="305" y="185" width="390" height="70" rx="10"/>
+    <text x="500" y="215" text-anchor="middle" font-size="14">TokenService · JsonWebTokenHandler</text>
+    <text class="lbl" x="500" y="236" text-anchor="middle">alg = ML-DSA-65 · X509SecurityKey</text>
+    <rect class="box c" x="305" y="275" width="390" height="70" rx="10"/>
+    <text x="500" y="305" text-anchor="middle" font-size="14">SigningKeyService · PqcCertificateFactory</text>
+    <text class="lbl" x="500" y="326" text-anchor="middle">Root CA · issue · rotate · cache keys</text>
+    <rect class="box" x="305" y="362" width="390" height="42" rx="10"/>
+    <text x="500" y="389" text-anchor="middle" font-size="14">/scalar · /openapi/v1.json · /.well-known/jwks.json</text>
+
+    <rect class="box g" x="800" y="60" width="280" height="160" rx="14"/>
+    <text class="ttl" x="940" y="95" text-anchor="middle">Lowkey Vault</text>
+    <text class="lbl" x="940" y="118" text-anchor="middle">Azure Key Vault emulator (Docker)</text>
+    <text x="940" y="148" text-anchor="middle" font-size="13">:8443 Key Vault REST API</text>
+    <text x="940" y="170" text-anchor="middle" font-size="13">:8080 Fake Managed Identity</text>
+    <text class="lbl" x="940" y="198" text-anchor="middle">secrets: PFX (private key)</text>
+
+    <rect class="box g" x="800" y="260" width="280" height="160" rx="14"/>
+    <text class="ttl" x="940" y="295" text-anchor="middle">PostgreSQL 17</text>
+    <text class="lbl" x="940" y="318" text-anchor="middle">Docker :5433</text>
+    <text x="940" y="348" text-anchor="middle" font-size="13">users · signing_keys</text>
+    <text x="940" y="370" text-anchor="middle" font-size="13">issued_tokens (audit)</text>
+    <text class="lbl" x="940" y="398" text-anchor="middle">public cert PEM + metadata</text>
+
+    <path class="arrow" d="M190,205 L300,135"/>
+    <path class="arrow p" d="M300,160 L195,240"/>
+    <text class="lbl" x="205" y="158">login</text>
+    <text class="lbl" x="200" y="275">JWT (~5 KB)</text>
+    <path class="arrow" d="M720,300 L795,150"/>
+    <text class="lbl" x="738" y="205">PFX</text>
+    <path class="arrow" d="M720,320 L795,340"/>
+    <text class="lbl" x="730" y="358">EF Core</text>
+  </svg>
+</section>
+
+<!-- Tech stack -->
+<section class="slide" data-title="Tech Stack">
+  <h2><span class="num">05</span> Tech Stack &amp; Packages</h2>
+  <div class="grid g2">
+    <table>
+      <tr><th>Component</th><th>Version</th><th>หน้าที่</th></tr>
+      <tr><td>.NET SDK / ASP.NET Core</td><td>10.0</td><td>Web API, <code>MLDsa</code>, <code>CertificateRequest</code></td></tr>
+      <tr><td>Microsoft.AspNetCore.Authentication.JwtBearer</td><td>10.0.16</td><td>Validate Bearer token</td></tr>
+      <tr><td>Microsoft.IdentityModel.* (transitive)</td><td>8.19.2</td><td>ML-DSA ใน <code>X509SecurityKey</code>, <code>MlDsaSecurityKey</code>, JWK <code>AKP</code></td></tr>
+      <tr><td>Npgsql.EntityFrameworkCore.PostgreSQL</td><td>10.0.4</td><td>EF Core → PostgreSQL</td></tr>
+      <tr><td>Azure.Security.KeyVault.Secrets</td><td>4.12.0</td><td>เก็บ / อ่าน PFX</td></tr>
+      <tr><td>Scalar.AspNetCore</td><td>3.5.0</td><td>API reference UI</td></tr>
+      <tr><td>Microsoft.AspNetCore.OpenApi</td><td>10.0.15</td><td>สร้าง OpenAPI document</td></tr>
+      <tr><td>Microsoft.Bcl.Cryptography</td><td>10.0.16</td><td>pin แก้ช่องโหว่ GHSA-jhxf-6qff-p2jg ของ 10.0.2</td></tr>
+    </table>
+    <div class="grid" style="align-content:start">
+      <div class="card ok">
+        <h3>ข้อค้นพบสำคัญ</h3>
+        <p class="small"><code>Microsoft.IdentityModel</code> 8.19+ <strong>รองรับ ML-DSA ในตัวแล้ว</strong> — <code>X509SecurityKey</code> ที่ห่อ cert ML-DSA sign/verify ได้ทันที จึง<strong>ไม่ต้องเขียน custom <code>ICryptoProvider</code></strong> และใช้ <code>AddJwtBearer()</code> ตามปกติ</p>
+      </div>
+      <div class="card">
+        <h3>Infrastructure (docker-compose)</h3>
+        <ul class="small">
+          <li><code>postgres:17-alpine</code> → host port 5433</li>
+          <li><code>nagyesta/lowkey-vault:7.4.38</code> → 8443 / 8080</li>
+          <li>API รันบน host (เหตุผลในหน้า Limitations)</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Project structure</h3>
+<pre class="tiny">src/QcJwtSign.Api/
+├─ Crypto/      MlDsaAlgorithms, PqcCertificateFactory
+├─ Services/    SigningKeyService, TokenService,
+│               KeyVaultCertificateStore, Options,
+│               EmulatorManagedIdentityCredential
+├─ Data/        AppDbContext (+ entities)
+├─ Endpoints/   ApiEndpoints
+└─ OpenApi/     BearerSecurityTransformers</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Cert hierarchy -->
+<section class="slide" data-title="Certificate Hierarchy">
+  <h2><span class="num">06</span> PQC Certificate Hierarchy</h2>
+  <div class="grid g-40-60">
+    <svg class="diagram" viewBox="0 0 420 430">
+      <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#22d3ee"/></marker></defs>
+      <rect class="box a" x="40" y="15" width="340" height="120" rx="14"/>
+      <text class="ttl" x="210" y="48" text-anchor="middle">Root CA (self-signed)</text>
+      <text x="210" y="74" text-anchor="middle" font-size="14">ML-DSA-87 · 10 ปี</text>
+      <text class="lbl" x="210" y="96" text-anchor="middle">CN=QC JWT POC Root CA</text>
+      <text class="lbl" x="210" y="116" text-anchor="middle">KV secret: qc-jwt-root-ca</text>
+      <path d="M210,135 L210,185" stroke="#22d3ee" stroke-width="2" marker-end="url(#ah2)"/>
+      <text class="lbl" x="220" y="165">signs (ML-DSA-87)</text>
+      <rect class="box c" x="40" y="190" width="340" height="120" rx="14"/>
+      <text class="ttl" x="210" y="223" text-anchor="middle">JWT Signing Certificate</text>
+      <text x="210" y="249" text-anchor="middle" font-size="14">ML-DSA-65 · 90 วัน</text>
+      <text class="lbl" x="210" y="271" text-anchor="middle">CN=QC JWT POC Token Signing</text>
+      <text class="lbl" x="210" y="291" text-anchor="middle">KV secret: qc-jwt-signing-{hash16}</text>
+      <path d="M210,310 L210,360" stroke="#22d3ee" stroke-width="2" marker-end="url(#ah2)"/>
+      <text class="lbl" x="220" y="340">signs (ML-DSA-65)</text>
+      <rect class="box g" x="90" y="365" width="240" height="55" rx="12"/>
+      <text class="ttl" x="210" y="398" text-anchor="middle">JWT access token</text>
+    </svg>
+    <div>
+      <table>
+        <tr><th>Extension / Field</th><th>Root CA</th><th>Signing cert</th></tr>
+        <tr><td>Basic Constraints</td><td>CA=true, pathLen=0, critical</td><td>CA=false, critical</td></tr>
+        <tr><td>Key Usage</td><td>keyCertSign, cRLSign</td><td>digitalSignature</td></tr>
+        <tr><td>Subject Key Identifier</td><td>✓</td><td>✓</td></tr>
+        <tr><td>Authority Key Identifier</td><td>–</td><td>✓ (จาก Root CA)</td></tr>
+        <tr><td>Serial number</td><td>auto</td><td>random 128-bit (positive)</td></tr>
+        <tr><td>Public key algorithm</td><td>id-ml-dsa-87<br><span class="muted tiny">2.16.840.1.101.3.4.3.19</span></td><td>id-ml-dsa-65<br><span class="muted tiny">2.16.840.1.101.3.4.3.18</span></td></tr>
+        <tr><td>Signature algorithm</td><td>ML-DSA-87 (self)</td><td>ML-DSA-87 (โดย Root CA)</td></tr>
+      </table>
+      <div class="card" style="margin-top:1em">
+        <p class="small" style="margin:0"><strong>ทำไมต้องมี CA?</strong> ผู้ verify ภายนอก pin แค่ Root CA แล้วเชื่อ signing cert ใหม่ทุกตัวหลัง rotate (ผ่าน chain ใน <code>x5c</code> ของ JWKS) และแยก Root key ที่สำคัญที่สุดออกจาก key ที่ใช้ทุก request</p>
+      </div>
+      <p class="tiny muted">ตรวจด้วย <code>certutil -dump certs\root-ca.pem</code> → "Algorithm ObjectId: 2.16.840.1.101.3.4.3.19 ML-DSA-87"</p>
+    </div>
+  </div>
+</section>
+
+<!-- Create root CA -->
+<section class="slide" data-title="Code: สร้าง Root CA">
+  <h2><span class="num">07</span> สร้าง Root CA ด้วย .NET 10</h2>
+  <div class="grid g-60-40">
+<pre><span class="cm">// Crypto/PqcCertificateFactory.cs</span>
+<span class="kw">public static</span> <span class="ty">X509Certificate2</span> <span class="fn">CreateRootCa</span>(
+    <span class="kw">string</span> subject, <span class="ty">MLDsaAlgorithm</span> algorithm, <span class="ty">TimeSpan</span> validity)
+{
+    <span class="kw">using var</span> key = <span class="ty">MLDsa</span>.<span class="fn">GenerateKey</span>(algorithm);   <span class="cm">// ML-DSA-87</span>
+    <span class="kw">var</span> request = <span class="kw">new</span> <span class="ty">CertificateRequest</span>(
+        <span class="kw">new</span> <span class="ty">X500DistinguishedName</span>(subject), key);
+
+    request.CertificateExtensions.<span class="fn">Add</span>(
+        <span class="kw">new</span> <span class="ty">X509BasicConstraintsExtension</span>(<span class="kw">true</span>, <span class="kw">true</span>, <span class="nu">0</span>, <span class="kw">true</span>));
+    request.CertificateExtensions.<span class="fn">Add</span>(<span class="kw">new</span> <span class="ty">X509KeyUsageExtension</span>(
+        <span class="ty">X509KeyUsageFlags</span>.KeyCertSign | <span class="ty">X509KeyUsageFlags</span>.CrlSign, <span class="kw">true</span>));
+    request.CertificateExtensions.<span class="fn">Add</span>(
+        <span class="kw">new</span> <span class="ty">X509SubjectKeyIdentifierExtension</span>(request.PublicKey, <span class="kw">false</span>));
+
+    <span class="kw">var</span> now = <span class="ty">DateTimeOffset</span>.UtcNow;
+    <span class="kw">return</span> request.<span class="fn">CreateSelfSigned</span>(now.<span class="fn">AddMinutes</span>(<span class="nu">-5</span>), now.<span class="fn">Add</span>(validity));
+}</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>จุดสำคัญ</h3>
+        <ul class="small">
+          <li><code>MLDsa.GenerateKey()</code> — static factory (ไม่ derive จาก <code>AsymmetricAlgorithm</code>)</li>
+          <li><code>CertificateRequest</code> มี constructor ที่รับ <code>MLDsa</code> โดยตรง</li>
+          <li><code>CreateSelfSigned</code> ใส่ signature OID ของ ML-DSA ให้อัตโนมัติ</li>
+          <li>ย้อน <code>NotBefore</code> 5 นาทีเผื่อ clock skew</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h3>Experimental API</h3>
+        <p class="small">ปิด warning ใน csproj:</p>
+<pre class="tiny">&lt;NoWarn&gt;$(NoWarn);SYSLIB5006&lt;/NoWarn&gt;</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Issue signing cert -->
+<section class="slide" data-title="Code: ออก Signing Cert">
+  <h2><span class="num">08</span> ออก Signing Certificate จาก Root CA</h2>
+  <div class="grid g-60-40">
+<pre><span class="kw">public static</span> <span class="ty">X509Certificate2</span> <span class="fn">CreateSigningCertificate</span>(
+    <span class="ty">X509Certificate2</span> issuer, <span class="kw">string</span> subject,
+    <span class="ty">MLDsaAlgorithm</span> algorithm, <span class="ty">TimeSpan</span> validity)
+{
+    <span class="kw">using var</span> issuerKey = issuer.<span class="fn">GetMLDsaPrivateKey</span>()
+        ?? <span class="kw">throw new</span> <span class="ty">InvalidOperationException</span>(<span class="st">"..."</span>);
+    <span class="kw">using var</span> key = <span class="ty">MLDsa</span>.<span class="fn">GenerateKey</span>(algorithm);   <span class="cm">// ML-DSA-65</span>
+
+    <span class="kw">var</span> request = <span class="kw">new</span> <span class="ty">CertificateRequest</span>(<span class="kw">new</span> <span class="ty">X500DistinguishedName</span>(subject), key);
+    <span class="cm">// BasicConstraints(CA=false), KeyUsage(DigitalSignature), SKI ...</span>
+    request.CertificateExtensions.<span class="fn">Add</span>(
+        <span class="ty">X509AuthorityKeyIdentifierExtension</span>.<span class="fn">CreateFromCertificate</span>(issuer, <span class="kw">true</span>, <span class="kw">false</span>));
+
+    <span class="kw">var</span> serial = <span class="ty">RandomNumberGenerator</span>.<span class="fn">GetBytes</span>(<span class="nu">16</span>);
+    serial[<span class="nu">0</span>] &amp;= <span class="nu">0x7F</span>; <span class="cm">// keep the serial number positive</span>
+
+    <span class="kw">using var</span> publicOnly = request.<span class="fn">Create</span>(
+        issuer.SubjectName,
+        <span class="ty">X509SignatureGenerator</span>.<span class="fn">CreateForMLDsa</span>(issuerKey),  <span class="cm">// sign ด้วย Root CA</span>
+        notBefore, notAfter, serial);
+    <span class="kw">return</span> publicOnly.<span class="fn">CopyWithPrivateKey</span>(key);
+}</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Flow</h3>
+        <ol class="steps small">
+          <li>ดึง private key ML-DSA-87 ของ Root CA</li>
+          <li>Generate key pair ML-DSA-65 ใหม่</li>
+          <li>สร้าง request พร้อม extensions</li>
+          <li>Sign ด้วย <code>X509SignatureGenerator.CreateForMLDsa</code></li>
+          <li>ผูก private key → cert ที่ใช้ sign ได้</li>
+        </ol>
+      </div>
+      <div class="card">
+        <p class="small" style="margin:0"><code>NotAfter</code> ถูกจำกัดไม่ให้เกินวันหมดอายุของ Root CA</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- KV emulators -->
+<section class="slide" data-title="Key Vault Emulators">
+  <h2><span class="num">09</span> Azure Key Vault Emulator (Docker)</h2>
+  <table>
+    <tr><th>Emulator</th><th>Image</th><th>Secrets</th><th>Keys</th><th>Certificates</th><th>ML-DSA</th><th>จุดเด่น</th></tr>
+    <tr class="em"><td><strong>Lowkey Vault</strong> ★<br><span class="tiny muted">github.com/nagyesta/lowkey-vault</span></td><td><code>nagyesta/lowkey-vault:7.4.38</code></td><td>✓</td><td>RSA / EC / oct</td><td>self-signed, import PFX/PEM</td><td><span class="pill bad">✗</span></td><td class="small">TLS cert ในตัว, fake Managed Identity endpoint, import/export persistence, API ถึง <code>2026-04-01</code></td></tr>
+    <tr><td>Azure Key Vault Emulator<br><span class="tiny muted">github.com/james-gould/azure-keyvault-emulator</span></td><td><code>jamesgoulddev/azure-keyvault-emulator</code></td><td>✓</td><td>RSA / EC / oct</td><td>✓</td><td><span class="pill bad">✗</span></td><td class="small">.NET Aspire integration, SQLite persistence — ต้องสร้าง/trust TLS cert เอง</td></tr>
+    <tr><td>Azure Key Vault (จริง)</td><td>–</td><td>✓</td><td>RSA / EC / oct (+HSM)</td><td>RSA / EC</td><td><span class="pill warn">ยังไม่พบเอกสาร</span></td><td class="small">Standard / Premium / Managed HSM</td></tr>
+  </table>
+  <div class="grid g2" style="margin-top:1.6vw">
+    <div class="card warn">
+      <h3>ปัญหา</h3>
+      <p class="small">ไม่มี emulator ตัวไหน (และยังไม่พบเอกสารว่า Azure Key Vault จริง) รองรับ <strong>key type ML-DSA</strong> → ใช้ Keys API <code>sign</code> แบบ remote ไม่ได้ และ Certificates API สร้าง/import cert ML-DSA ไม่ได้</p>
+    </div>
+    <div class="card ok">
+      <h3>ทางออกที่เลือก</h3>
+      <p class="small">เก็บ cert ML-DSA (รวม private key) เป็น <strong>PKCS#12 ใน Secret</strong> ด้วย <code>contentType = application/x-pkcs12</code> — รูปแบบเดียวกับที่ Key Vault ใช้เก็บส่วน private ของ certificate อยู่แล้ว → <strong>ใช้ได้ทั้ง emulator และ Azure Key Vault จริง</strong></p>
+    </div>
+  </div>
+</section>
+
+<!-- Storage -->
+<section class="slide" data-title="การจัดเก็บ Cert">
+  <h2><span class="num">10</span> การจัดเก็บ Cert ใน Key Vault</h2>
+  <div class="grid g-60-40">
+<pre><span class="cm">// Services/KeyVaultCertificateStore.cs</span>
+<span class="kw">public async</span> <span class="ty">Task</span>&lt;<span class="kw">string</span>&gt; <span class="fn">SaveAsync</span>(<span class="kw">string</span> name, <span class="ty">X509Certificate2</span> cert,
+    <span class="ty">IDictionary</span>&lt;<span class="kw">string</span>, <span class="kw">string</span>&gt; tags, <span class="ty">CancellationToken</span> ct)
+{
+    <span class="kw">var</span> pfx = cert.<span class="fn">ExportPkcs12</span>(
+        <span class="ty">Pkcs12ExportPbeParameters</span>.Pbes2Aes256Sha256, password: <span class="kw">string</span>.Empty);
+    <span class="kw">var</span> secret = <span class="kw">new</span> <span class="ty">KeyVaultSecret</span>(name, <span class="ty">Convert</span>.<span class="fn">ToBase64String</span>(pfx));
+    secret.Properties.ContentType = <span class="st">"application/x-pkcs12"</span>;
+    secret.Properties.NotBefore = cert.NotBefore.<span class="fn">ToUniversalTime</span>();
+    secret.Properties.ExpiresOn = cert.NotAfter.<span class="fn">ToUniversalTime</span>();
+    <span class="kw">foreach</span> (<span class="kw">var</span> (k, v) <span class="kw">in</span> tags) secret.Properties.Tags[k] = v;  <span class="cm">// kid, alg, purpose</span>
+
+    <span class="kw">var</span> saved = <span class="kw">await</span> client.<span class="fn">SetSecretAsync</span>(secret, ct);
+    <span class="kw">return</span> saved.Value.Properties.Version;
+}
+
+<span class="cm">// load</span>
+<span class="ty">X509CertificateLoader</span>.<span class="fn">LoadPkcs12</span>(pfx, <span class="kw">string</span>.Empty,
+    <span class="ty">X509KeyStorageFlags</span>.EphemeralKeySet | <span class="ty">X509KeyStorageFlags</span>.Exportable);</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Secrets ใน vault</h3>
+        <table class="tiny">
+          <tr><th>Name</th><th>Tags</th></tr>
+          <tr><td><code>qc-jwt-root-ca</code></td><td>alg=ML-DSA-87, purpose=root-ca</td></tr>
+          <tr><td><code>qc-jwt-signing-{16 hex}</code></td><td>kid, alg=ML-DSA-65, purpose=jwt-signing</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>แยกที่เก็บตามระดับความลับ</h3>
+        <ul class="small">
+          <li><strong>Key Vault</strong>: PFX (private key) + version</li>
+          <li><strong>PostgreSQL</strong>: public cert PEM, kid, metadata, สถานะ active</li>
+          <li><strong>certs/</strong>: export public PEM สำหรับแจกจ่าย</li>
+        </ul>
+      </div>
+      <div class="card">
+        <p class="small" style="margin:0"><code>EphemeralKeySet</code> → private key อยู่ในหน่วยความจำเท่านั้น ไม่เขียนลง key store ของ OS</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Lowkey setup -->
+<section class="slide" data-title="Lowkey Vault Setup">
+  <h2><span class="num">11</span> Lowkey Vault: Docker &amp; Authentication</h2>
+  <div class="grid g2">
+<pre class="small"><span class="cm"># docker-compose.yml</span>
+keyvault:
+  image: nagyesta/lowkey-vault:7.4.38
+  entrypoint:
+    - sh
+    - -c
+    - |
+      ARGS="--LOWKEY_VAULT_RELAXED_PORTS=true \
+            --LOWKEY_EXPORT_LOCATION=/data/vault-export.json"
+      if [ -s /data/vault-export.json ]; then
+        ARGS="$$ARGS --LOWKEY_VAULT_NAMES=- \
+              --LOWKEY_IMPORT_LOCATION=/data/vault-export.json"
+      fi
+      exec java $$JAVA_OPTS -jar /lowkey-vault.jar $$ARGS
+  ports: ["8443:8443", "8080:8080"]
+  volumes: [kvdata:/data]</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card warn">
+        <h3>Gotcha: persistence</h3>
+        <p class="small">ถ้าเปิด import พร้อม default vaults ตอน start ครั้งที่ 2 จะ crash ด้วย <code>Vault is already created with uri: https://127.0.0.1:8443</code><br>→ ใส่ <code>--LOWKEY_VAULT_NAMES=-</code> เฉพาะเมื่อมีไฟล์ export แล้ว</p>
+      </div>
+      <div class="card">
+        <h3>Authentication</h3>
+<pre class="tiny"><span class="kw">new</span> <span class="ty">SecretClient</span>(vaultUri,
+  <span class="kw">new</span> <span class="ty">EmulatorManagedIdentityCredential</span>(http,
+     <span class="st">"http://localhost:8080/metadata/identity/oauth2/token"</span>),
+  <span class="kw">new</span> <span class="ty">SecretClientOptions</span> {
+    DisableChallengeResourceVerification = <span class="kw">true</span>,
+    Transport = <span class="cm">/* trust self-signed TLS (dev only) */</span>
+  });</pre>
+        <p class="tiny muted">Production: เปลี่ยนเป็น <code>DefaultAzureCredential</code> + Managed Identity</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Startup lifecycle -->
+<section class="slide" data-title="Key Lifecycle ตอน Startup">
+  <h2><span class="num">12</span> Key Lifecycle ตอน Startup</h2>
+  <div class="grid g2">
+    <ol class="steps">
+      <li>ตรวจ <code>MLDsa.IsSupported</code> — ถ้าไม่รองรับ throw <code>PlatformNotSupportedException</code></li>
+      <li><code>EnsureCreated()</code> สร้าง schema + seed users (<code>demo</code>, <code>admin</code>)</li>
+      <li>โหลด Root CA จาก secret <code>qc-jwt-root-ca</code> — ไม่มี/หมดอายุ → สร้างใหม่ (ML-DSA-87)</li>
+      <li>หา signing key ที่ <code>IsActive</code> ใน PostgreSQL</li>
+      <li>ถ้าเหลืออายุ &gt; 1 วัน → โหลด PFX จาก Key Vault ตาม secret name + version</li>
+      <li>ถ้าไม่มี / ใกล้หมดอายุ / หาใน vault ไม่เจอ → <strong>rotate</strong> ออก cert ใหม่</li>
+      <li>โหลด public cert ของทุก key ที่ยังไม่หมดอายุ → validation key cache (<code>FrozenDictionary</code> ตาม kid)</li>
+    </ol>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Log จากการรันครั้งแรก</h3>
+<pre class="tiny">Creating new ML-DSA-87 root CA
+Stored certificate CN=QC JWT POC Root CA ... in Key Vault
+  secret qc-jwt-root-ca (version 1167909d...)
+Stored certificate CN=QC JWT POC Token Signing ... in Key Vault
+  secret qc-jwt-signing-6ddeb8c4805b46a2 (version ba9f510f...)
+New ML-DSA-65 signing certificate issued.
+  kid=bd64xIBbRqIFGEP9xeamIdIhJFdLxdYUurKijjr0nlw</pre>
+      </div>
+      <div class="card">
+        <h3>Concurrency</h3>
+        <p class="small"><code>SemaphoreSlim</code> กัน initialize / rotate ซ้อนกัน · <code>SigningKeyService</code> เป็น singleton และ cache key ไว้ในหน่วยความจำ</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Sign JWT -->
+<section class="slide" data-title="Sign JWT">
+  <h2><span class="num">13</span> Sign JWT ด้วย ML-DSA-65</h2>
+  <div class="grid g-60-40">
+<pre><span class="cm">// Services/TokenService.cs</span>
+<span class="kw">var</span> token = Handler.<span class="fn">CreateToken</span>(<span class="kw">new</span> <span class="ty">SecurityTokenDescriptor</span>
+{
+    Issuer    = o.Issuer,
+    Audience  = o.Audience,
+    IssuedAt  = now.UtcDateTime,
+    NotBefore = now.UtcDateTime,
+    Expires   = expires.UtcDateTime,
+    Subject   = <span class="kw">new</span> <span class="ty">ClaimsIdentity</span>(claims),   <span class="cm">// sub, unique_name, jti, role</span>
+    SigningCredentials = <span class="kw">new</span> <span class="ty">SigningCredentials</span>(
+        active.SecurityKey,                   <span class="cm">// X509SecurityKey(cert ML-DSA, kid)</span>
+        active.Algorithm),                    <span class="cm">// "ML-DSA-65"</span>
+    AdditionalHeaderClaims = <span class="kw">new</span> <span class="ty">Dictionary</span>&lt;<span class="kw">string</span>, <span class="kw">object</span>&gt;
+        { [<span class="st">"x5t#S256"</span>] = active.Kid }
+});
+
+db.IssuedTokens.<span class="fn">Add</span>(<span class="kw">new</span> <span class="ty">IssuedToken</span> { Jti = jti, Kid = active.Kid, ... });
+<span class="kw">await</span> db.<span class="fn">SaveChangesAsync</span>(ct);            <span class="cm">// audit log</span></pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>JWT header ที่ได้</h3>
+<pre class="tiny">{
+  "alg": "ML-DSA-65",
+  "kid": "bd64xIBbRqIF...r0nlw",
+  "x5t": "j2HrS7KYl1fl...AMI0",
+  "x5t#S256": "bd64xIBbRqIF...r0nlw",
+  "typ": "JWT"
+}</pre>
+      </div>
+      <div class="card">
+        <h3><code>kid</code> = SHA-256 thumbprint</h3>
+        <p class="small">base64url(SHA-256(cert DER)) → kid ผูกกับ cert แน่นอน และตรงกับ <code>x5t#S256</code></p>
+      </div>
+      <div class="card">
+        <p class="small" style="margin:0">ชื่อ <code>alg</code> ตาม <strong>draft-ietf-cose-dilithium</strong>: <code>ML-DSA-44</code>, <code>ML-DSA-65</code>, <code>ML-DSA-87</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Sign and encrypt -->
+<section class="slide" data-title="Sign + Encryption: ภาพรวม">
+  <h2><span class="num">13.1</span> JWT Sign + Encryption ทำงานอย่างไร?</h2>
+  <div class="grid g2">
+    <div class="card accent">
+      <h3>ฝั่งออก token</h3>
+      <ol class="steps">
+        <li>สร้าง claims แล้ว <strong>sign ด้วย ML-DSA private key</strong> → compact JWS</li>
+        <li><strong>เข้ารหัส JWS</strong> ด้วย public key ของผู้รับ → ส่ง ciphertext</li>
+      </ol>
+    </div>
+    <div class="card ok">
+      <h3>ฝั่งรับ token</h3>
+      <ol class="steps">
+        <li><strong>ถอดรหัส</strong> ด้วย private key ของผู้รับ</li>
+        <li>ตรวจ ML-DSA signature, issuer, audience และอายุ token ก่อนใช้ claims</li>
+      </ol>
+    </div>
+  </div>
+  <div class="card warn" style="margin-top:1.6vw">
+    <p class="small" style="margin:0">JWS ที่ sign อย่างเดียว <strong>ไม่ซ่อน payload</strong>; JWE รองรับการเข้ารหัส JWT ได้ · ML-DSA cert เดิมใช้ sign/verify เท่านั้น จึงต้องมี <strong>encryption key อีกชุด</strong></p>
+  </div>
+  <p class="small muted">ใน POC แอปเดียวกันจำลองทั้งผู้ออกและผู้รับ ไม่ใช่การแลกเปลี่ยน key กับระบบภายนอก</p>
+</section>
+
+<section class="slide" data-title="JWE และ ML-KEM: เปรียบเทียบ">
+  <h2><span class="num">13.2</span> สองแนวทาง Encryption ใน POC</h2>
+  <table>
+    <tr><th></th><th>JWE มาตรฐาน</th><th>ML-KEM POC envelope</th></tr>
+    <tr><td>Sign ก่อน encrypt</td><td colspan="2">ML-DSA-65 ด้วย signing cert เดิม (ตาม config)</td></tr>
+    <tr><td>รูปแบบ</td><td>Nested JWS ภายใน compact JWE</td><td><code>qc-pqc-v1</code> รูปแบบเฉพาะ <strong>ไม่ใช่ JWE</strong></td></tr>
+    <tr><td>Encryption</td><td>RSA-OAEP (RSA 3072) + A256CBC-HS512</td><td>ML-KEM-768 + HKDF-SHA-256 + AES-256-GCM</td></tr>
+    <tr><td>Post-quantum</td><td>Signature ใช้ ML-DSA แต่ <strong>RSA ไม่ใช่ PQC</strong></td><td>ใช้ ML-DSA และ ML-KEM; envelope เป็นงานทดลอง</td></tr>
+    <tr><td>ปลายทาง</td><td>ต้องรองรับ JWE, algorithms ที่ใช้ และ verify ML-DSA ด้วย key ที่เชื่อถือได้</td><td>ต้อง implement envelope นี้และ verify ML-DSA เพิ่มเอง</td></tr>
+  </table>
+  <div class="card warn" style="margin-top:1.6vw">
+    <p class="small" style="margin:0"><strong>JWE เป็นมาตรฐาน ไม่ได้แปลว่าปลายทางทุกระบบรองรับ ML-DSA</strong> · <code>/api/auth/me</code> เดิมยังรับเฉพาะ signed JWT ไม่ได้ตั้งค่าถอด JWE หรือ ML-KEM envelope</p>
+  </div>
+</section>
+
+<section class="slide" data-title="Sign + Encryption: API และการทดสอบ">
+  <h2><span class="num">13.3</span> API และผลทดสอบ Sign + Encryption</h2>
+  <div class="grid g2">
+    <div>
+      <table>
+        <tr><th>ออก token (POST)</th><th>ถอดและตรวจ (POST)</th></tr>
+        <tr><td><code>/api/auth/token/jwe</code></td><td><code>/api/tokens/verify/jwe</code></td></tr>
+        <tr><td><code>/api/auth/token/pqc</code></td><td><code>/api/tokens/verify/pqc</code></td></tr>
+      </table>
+      <p class="small">ออก token ด้วย username/password; ส่ง <code>{"token":"..."}</code> ไป verify → <code>isValid</code> และ claims เมื่อผ่านเท่านั้น</p>
+      <p class="small muted">รายละเอียด request และ wire format: <a href="../README.md">README</a> · <a href="../src/QcJwtSign.Api/QcJwtSign.Api.http">ตัวอย่าง .http</a></p>
+    </div>
+    <div>
+      <table>
+        <tr><th>กรณีทดสอบ</th><th>ผล</th></tr>
+        <tr><td>Sign → encrypt → decrypt → validate ทั้ง 2 แบบ</td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td>แก้ ciphertext / segment และ inner signature</td><td><span class="pill ok">ปฏิเสธ</span></td></tr>
+        <tr><td>ใช้ key ที่เก็บใน Vault จาก API อีก instance</td><td><span class="pill ok">PASS</span></td></tr>
+        <tr><td>Signed bearer เดิมที่ <code>/api/auth/me</code></td><td><span class="pill ok">PASS</span></td></tr>
+      </table>
+      <p class="tiny muted">ตัวอย่าง token ที่วัดได้: JWE 7,302 chars · ML-KEM 8,126 chars; ขนาดจริงขึ้นกับ claims และ algorithm</p>
+    </div>
+  </div>
+  <div class="card warn" style="margin-top:1vw">
+    <p class="small" style="margin:0">Encryption private keys แยกจาก signing cert และเก็บเป็น PKCS#8 secrets ใน Vault emulator; โหลดเข้า memory · ไม่มี recipient selection, key exchange, rotation หรือ distributed locking · ใช้เพื่อ POC เท่านั้น</p>
+  </div>
+</section>
+
+<!-- Validate -->
+<section class="slide" data-title="Validate JWT">
+  <h2><span class="num">14</span> Validate JWT (JwtBearer)</h2>
+  <div class="grid g-60-40">
+<pre><span class="cm">// Program.cs + TokenService.CreateValidationParameters</span>
+builder.Services.<span class="fn">AddAuthentication</span>(<span class="ty">JwtBearerDefaults</span>.AuthenticationScheme)
+    .<span class="fn">AddJwtBearer</span>();
+builder.Services.<span class="fn">AddOptions</span>&lt;<span class="ty">JwtBearerOptions</span>&gt;(<span class="ty">JwtBearerDefaults</span>.AuthenticationScheme)
+    .<span class="fn">Configure</span>&lt;<span class="ty">IOptions</span>&lt;<span class="ty">PqcJwtOptions</span>&gt;, <span class="ty">SigningKeyService</span>&gt;((o, pqc, keys) =&gt;
+    {
+        o.MapInboundClaims = <span class="kw">false</span>;
+        o.TokenValidationParameters = <span class="kw">new</span>()
+        {
+            ValidIssuer = ..., ValidAudience = ...,
+            ValidAlgorithms = [<span class="st">"ML-DSA-44"</span>, <span class="st">"ML-DSA-65"</span>, <span class="st">"ML-DSA-87"</span>],
+            RequireSignedTokens = <span class="kw">true</span>,
+            ClockSkew = <span class="ty">TimeSpan</span>.<span class="fn">FromSeconds</span>(<span class="nu">30</span>),
+            IssuerSigningKeyResolver = (_, _, kid, _) =&gt;
+                keys.<span class="fn">ResolveValidationKeys</span>(kid)   <span class="cm">// public-only X509SecurityKey</span>
+        };
+    });</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card ok">
+        <h3>Algorithm allow-list</h3>
+        <p class="small"><code>ValidAlgorithms</code> รับเฉพาะ ML-DSA → กัน <em>algorithm confusion</em> / downgrade (เช่น <code>alg: none</code>, <code>HS256</code>)</p>
+      </div>
+      <div class="card">
+        <h3>Dynamic key resolve</h3>
+        <p class="small">resolve ตาม <code>kid</code> จาก cache — รองรับ key ที่ rotate แล้วโดยไม่ต้อง restart</p>
+      </div>
+      <div class="card">
+        <h3>Endpoint ทดสอบ</h3>
+        <ul class="small">
+          <li><code>GET /api/auth/me</code> — <code>RequireAuthorization()</code></li>
+          <li><code>POST /api/tokens/verify</code> — ตรวจ token ใดก็ได้ แสดง header / payload / error</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- JWKS -->
+<section class="slide" data-title="JWKS (AKP)">
+  <h2><span class="num">15</span> JWKS สำหรับ ML-DSA: <code>kty: "AKP"</code></h2>
+  <div class="grid g2">
+<pre class="small">GET /.well-known/jwks.json
+{
+  "keys": [{
+    "kty": "AKP",              <span class="cm">// Algorithm Key Pair</span>
+    "alg": "ML-DSA-65",
+    "use": "sig",
+    "kid": "LR1fP6wd1tFO...vKCxM",
+    "pub": "...",              <span class="cm">// raw public key, base64url (2,603 chars)</span>
+    "x5c": [
+      "MII...",                <span class="cm">// signing cert (ML-DSA-65)</span>
+      "MII..."                 <span class="cm">// Root CA (ML-DSA-87)</span>
+    ]
+  },
+  { <span class="cm">/* key เดิมที่ rotate แล้วแต่ยังไม่หมดอายุ */</span> }]
+}</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>AKP JWK</h3>
+        <p class="small">ML-DSA ไม่ใช่ RSA (<code>n</code>, <code>e</code>) หรือ EC (<code>crv</code>, <code>x</code>, <code>y</code>) จึงใช้ key type ใหม่ <strong>AKP</strong> ตาม draft-ietf-cose-dilithium ซึ่ง <code>alg</code> เป็น <em>required</em> และ public key อยู่ใน <code>pub</code></p>
+      </div>
+      <div class="card">
+        <h3>สร้างด้วย IdentityModel</h3>
+<pre class="tiny"><span class="kw">using var</span> mlDsa = cert.<span class="fn">GetMLDsaPublicKey</span>();
+<span class="kw">var</span> jwk = <span class="ty">JsonWebKeyConverter</span>.<span class="fn">ConvertFromMlDsaSecurityKey</span>(
+    <span class="kw">new</span> <span class="ty">MlDsaSecurityKey</span>(mlDsa) { KeyId = kid });</pre>
+      </div>
+      <div class="card">
+        <p class="small" style="margin:0"><code>x5c</code> แนบ chain ถึง Root CA → ผู้ verify ภายนอก pin Root CA แล้วตรวจ chain ได้เอง</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Rotation -->
+<section class="slide" data-title="Key Rotation">
+  <h2><span class="num">16</span> Key Rotation</h2>
+  <div class="grid g2">
+    <ol class="steps">
+      <li><code>POST /api/certificates/rotate</code> (role <code>admin</code>)</li>
+      <li>ออก signing cert ML-DSA-65 ใหม่จาก Root CA</li>
+      <li>เก็บ PFX ลง Key Vault (secret ใหม่ + version)</li>
+      <li>PostgreSQL: key เดิม <code>IsActive=false</code>, <code>RetiredAt=now</code> แล้ว insert key ใหม่ที่ <code>IsActive=true</code></li>
+      <li>Export public PEM → <code>certs/</code></li>
+      <li>Refresh validation cache: <strong>key เดิมยัง verify ได้</strong> จนกว่า cert จะหมดอายุ</li>
+    </ol>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>ผลทดสอบ</h3>
+        <table class="small">
+          <tr><td>Rotate ด้วย user <code>demo</code></td><td><span class="pill ok">403</span></td></tr>
+          <tr><td>Rotate ด้วย <code>admin</code></td><td><span class="pill ok">200 · kid ใหม่</span></td></tr>
+          <tr><td>Token เก่า (kid เดิม) หลัง rotate</td><td><span class="pill ok">200</span></td></tr>
+          <tr><td>Token ใหม่ใช้ kid ใหม่</td><td><span class="pill ok">✓</span></td></tr>
+          <tr><td>JWKS มี 2 keys</td><td><span class="pill ok">✓</span></td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Auto rotation</h3>
+        <p class="small">ตอน startup ถ้า active cert เหลืออายุ ≤ 1 วันจะ rotate อัตโนมัติ (production ควรเป็น background job ที่ rotate ล่วงหน้า เช่น 30 วัน)</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- DB -->
+<section class="slide" data-title="Database Schema">
+  <h2><span class="num">17</span> PostgreSQL Schema</h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>users</h3>
+      <table class="tiny">
+        <tr><td>id</td><td>uuid (v7)</td></tr>
+        <tr><td>username</td><td>varchar(100) <b>unique</b></td></tr>
+        <tr><td>password_hash</td><td>ASP.NET Identity <code>PasswordHasher</code></td></tr>
+        <tr><td>roles</td><td>csv: user,admin</td></tr>
+        <tr><td>created_at</td><td>timestamptz</td></tr>
+      </table>
+    </div>
+    <div class="card accent">
+      <h3>signing_keys</h3>
+      <table class="tiny">
+        <tr><td>kid</td><td>varchar(64) <b>unique</b></td></tr>
+        <tr><td>algorithm</td><td>ML-DSA-65</td></tr>
+        <tr><td>subject / issuer / serial_number</td><td>text</td></tr>
+        <tr><td>not_before / not_after</td><td>timestamptz</td></tr>
+        <tr><td>certificate_pem</td><td>public cert เท่านั้น</td></tr>
+        <tr><td>vault_secret_name / version</td><td>ชี้ไป Key Vault</td></tr>
+        <tr><td>is_active / retired_at</td><td>lifecycle</td></tr>
+      </table>
+    </div>
+    <div class="card">
+      <h3>issued_tokens</h3>
+      <table class="tiny">
+        <tr><td>jti</td><td><b>unique</b></td></tr>
+        <tr><td>username</td><td>text</td></tr>
+        <tr><td>kid / algorithm</td><td>key ที่ใช้ sign</td></tr>
+        <tr><td>token_length</td><td>จำนวนตัวอักษร</td></tr>
+        <tr><td>issued_at / expires_at</td><td>timestamptz</td></tr>
+      </table>
+      <p class="tiny muted">audit log — ไม่เก็บตัว token</p>
+    </div>
+  </div>
+  <div class="card warn" style="margin-top:1.6vw">
+    <p class="small" style="margin:0"><strong>หลักการ:</strong> database ไม่มี private key เลย — ถ้า DB รั่วก็ปลอม token ไม่ได้ · POC ใช้ <code>EnsureCreated()</code> ควรเปลี่ยนเป็น EF Core migrations ก่อนใช้งานจริง</p>
+  </div>
+</section>
+
+<!-- Endpoints -->
+<section class="slide" data-title="API & Scalar">
+  <h2><span class="num">18</span> API Endpoints &amp; Scalar</h2>
+  <div class="grid g-60-40">
+    <table>
+      <tr><th>Method</th><th>Path</th><th>Auth</th><th>คำอธิบาย</th></tr>
+      <tr><td>POST</td><td><code>/api/auth/register</code></td><td>–</td><td>สมัครผู้ใช้</td></tr>
+      <tr><td>POST</td><td><code>/api/auth/token</code></td><td>–</td><td>login → JWT ML-DSA-65</td></tr>
+      <tr><td>GET</td><td><code>/api/auth/me</code></td><td>Bearer</td><td>claims จาก token</td></tr>
+      <tr><td>POST</td><td><code>/api/tokens/verify</code></td><td>–</td><td>ตรวจ + decode token</td></tr>
+      <tr><td>GET</td><td><code>/api/tokens/issued</code></td><td>Bearer</td><td>audit log</td></tr>
+      <tr><td>GET</td><td><code>/api/certificates</code></td><td>–</td><td>รายการ signing cert</td></tr>
+      <tr><td>POST</td><td><code>/api/certificates/rotate</code></td><td>admin</td><td>ออก cert ใหม่</td></tr>
+      <tr><td>GET</td><td><code>/api/certificates/root-ca.pem</code></td><td>–</td><td>Root CA (public)</td></tr>
+      <tr><td>GET</td><td><code>/api/certificates/{kid}.pem</code></td><td>–</td><td>signing cert (public)</td></tr>
+      <tr><td>GET</td><td><code>/.well-known/jwks.json</code></td><td>–</td><td>JWKS (AKP)</td></tr>
+    </table>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Scalar</h3>
+        <p class="small"><code>http://localhost:5073/scalar</code> (<code>/</code> redirect ไปที่ Scalar)</p>
+<pre class="tiny">app.<span class="fn">MapOpenApi</span>();
+app.<span class="fn">MapScalarApiReference</span>(o =&gt; o
+    .<span class="fn">WithTitle</span>(<span class="st">"QC JWT Sign POC"</span>)
+    .<span class="fn">AddPreferredSecuritySchemes</span>(<span class="st">"Bearer"</span>));</pre>
+      </div>
+      <div class="card">
+        <h3>OpenAPI transformers</h3>
+        <ul class="small">
+          <li>Document: เพิ่ม security scheme <code>Bearer</code> (http / bearer)</li>
+          <li>Operation: ใส่ security requirement ให้ endpoint ที่มี <code>IAuthorizeData</code> อัตโนมัติ</li>
+        </ul>
+      </div>
+      <p class="small muted">API sign + encrypt และ verify เพิ่มเติม: ดูหัวข้อ 13.3</p>
+    </div>
+  </div>
+</section>
+
+<!-- Test results -->
+<section class="slide" data-title="ผลการทดสอบ">
+  <h2><span class="num">19</span> ผลการทดสอบ End-to-End</h2>
+  <div class="grid g4">
+    <div class="card"><div class="big-num">4,968 <small>chars</small></div><p class="small muted">ขนาด access token</p></div>
+    <div class="card"><div class="big-num">3,309 <small>bytes</small></div><p class="small muted">ML-DSA-65 signature</p></div>
+    <div class="card"><div class="big-num">9.4 <small>KB</small></div><p class="small muted">signing cert PEM</p></div>
+    <div class="card"><div class="big-num">10.2 <small>KB</small></div><p class="small muted">Root CA PEM (ML-DSA-87)</p></div>
+  </div>
+  <table style="margin-top:1.6vw">
+    <tr><th>Scenario</th><th>Expected</th><th>Result</th></tr>
+    <tr><td>Login <code>demo</code> → token <code>alg=ML-DSA-65</code></td><td>200 + JWT</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>เรียก <code>/api/auth/me</code> ด้วย token</td><td>200 + claims</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td><code>/api/tokens/verify</code> token ปกติ</td><td>isValid = true</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>แก้ signature (tamper) → verify</td><td>IDX10511 Signature validation failed</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>Token ที่ถูก tamper → <code>/api/auth/me</code></td><td>401</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>Rotate ด้วย non-admin / admin</td><td>403 / 200</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>Token เก่าหลัง rotate</td><td>ยังใช้ได้ (200)</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td><code>docker compose restart</code> แล้ว restart API</td><td>ใช้ kid เดิมจาก vault</td><td><span class="pill ok">PASS</span></td></tr>
+    <tr><td>OpenAPI / Scalar</td><td>200</td><td><span class="pill ok">PASS</span></td></tr>
+  </table>
+</section>
+
+<!-- Token size -->
+<section class="slide" data-title="ผลกระทบจากขนาด Token">
+  <h2><span class="num">20</span> ผลกระทบจากขนาด Token</h2>
+  <div class="grid g2">
+    <div>
+      <table>
+        <tr><th>ส่วนประกอบ (base64url chars)</th><th class="r">ES256</th><th class="r">ML-DSA-65</th></tr>
+        <tr><td>Header + payload</td><td class="r">~500</td><td class="r">~554</td></tr>
+        <tr><td>Signature</td><td class="r">86</td><td class="r">4,412</td></tr>
+        <tr class="em"><td><strong>รวม</strong></td><td class="r">~600</td><td class="r"><strong>4,968</strong></td></tr>
+      </table>
+      <p class="tiny muted">ประมาณการ: ML-DSA-44 ≈ 3.8 KB · ML-DSA-87 ≈ 6.7 KB</p>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card warn">
+        <h3>จุดที่ต้องตรวจ</h3>
+        <ul class="small">
+          <li>Reverse proxy header limit เช่น nginx <code>large_client_header_buffers</code> (default 8 KB ต่อ header line)</li>
+          <li>API Gateway / WAF / Load balancer ที่จำกัดขนาด header</li>
+          <li><strong>ไม่ควรเก็บใน cookie</strong> — จำกัด ~4 KB ต่อ cookie</li>
+          <li>Bandwidth บน mobile / IoT ที่ส่ง token ทุก request</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>แนวทางลดผลกระทบ</h3>
+        <ul class="small">
+          <li>ใช้ reference token / BFF pattern ฝั่ง browser</li>
+          <li>ลด claims ใน payload</li>
+          <li>ใช้ ML-DSA-44 ถ้า Level 2 เพียงพอ</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Token compression -->
+<section class="slide" data-title="Compress JWT ได้ไหม?">
+  <h2><span class="num">20.1</span> Compress JWT ได้ไหม?</h2>
+  <div class="grid g-60-40">
+    <div>
+      <table>
+        <tr><th>วิธี (token จริงจาก POC, ML-DSA-65)</th><th class="r">ขนาด</th><th class="r">เทียบเดิม</th></tr>
+        <tr><td>Token เดิม (base64url text)</td><td class="r">4,968 chars</td><td class="r">100%</td></tr>
+        <tr><td>gzip / brotli (token text)</td><td class="r">3,697 / 3,662 B</td><td class="r">74%</td></tr>
+        <tr class="em"><td><strong>brotli → base64url อีกครั้ง (เพื่อใส่ใน header)</strong></td><td class="r"><strong>4,883 chars</strong></td><td class="r"><strong>98%</strong></td></tr>
+      </table>
+      <div class="card" style="margin-top:1em">
+        <h3>ทำไมบีบไม่ลง</h3>
+        <div class="chart" style="margin-bottom:.6em">
+          <span class="lbl">Signature</span><span class="track"><span class="bar" style="width:89%"></span></span><span class="val">4,412 (89%)</span>
+          <span class="lbl">Header+Payload</span><span class="track"><span class="bar rsa" style="width:11%"></span></span><span class="val">555 (11%)</span>
+        </div>
+        <ul class="small">
+          <li>Signature ของ ML-DSA มีลักษณะเป็นข้อมูลสุ่ม (high entropy) → gzip แล้ว <strong>ใหญ่ขึ้น</strong> (3,309 → 3,332 B)</li>
+          <li>Header + payload บีบได้ (415 → 265 B) แต่มีแค่ ~10% ของ token · ที่ gzip ได้ ~25% คือส่วนเกินของ base64 ซึ่งต้องจ่ายคืนเมื่อ encode กลับเพื่อใส่ใน header</li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card bad">
+        <h3>ถ้า compress เอง ปลายทางต้อง de-compress เอง</h3>
+        <ul class="small">
+          <li>JWS ไม่มีมาตรฐานการ compress (<code>"zip":"DEF"</code> มีเฉพาะ JWE และ RFC 8725 ไม่แนะนำ เพราะเสี่ยง CRIME/BREACH)</li>
+          <li>Token ที่ compress แล้ว<strong>ไม่ใช่ JWT มาตรฐาน</strong> — <code>JwtBearer</code>, frontend library, API Gateway, jwt.io อ่านไม่ได้ ทุกจุดต้องเพิ่ม decompress ก่อน verify แต่ลดได้ไม่ถึง 2% → <strong>ไม่คุ้ม</strong></li>
+        </ul>
+      </div>
+      <div class="card ok">
+        <h3>ทางเลือกที่ได้ผลจริง</h3>
+        <ul class="small">
+          <li><strong>HTTP/2 HPACK</strong> — header ที่ส่งซ้ำบน connection เดียวกันเหลือแค่ index (ไม่ต้องแก้ client) แต่ต้องขยาย table ของ Kestrel (default 4,096 B &lt; header ~5,020 B): <code>Limits.Http2.HeaderTableSize = 16 * 1024</code></li>
+          <li><strong>ML-DSA-44</strong> → token ~3.8 KB (ถ้า Level 2 เพียงพอ)</li>
+          <li><strong>Reference token / BFF</strong> — client ถือ token สั้น, JWT ML-DSA ใช้ฝั่ง server</li>
+          <li>ตัด header ซ้ำ (<code>x5t</code>, <code>x5t#S256</code> = <code>kid</code>) → ลด ~120 chars</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Limitations -->
+<section class="slide" data-title="ข้อจำกัดของ POC">
+  <h2><span class="num">21</span> ข้อจำกัดของ POC</h2>
+  <div class="grid g3">
+    <div class="card bad">
+      <h3>Private key อยู่ในหน่วยความจำของแอป</h3>
+      <p class="small">ยังไม่มี Key Vault / HSM ที่รองรับ remote ML-DSA sign → แอปดึง PFX มา sign เอง (เทียบเท่า exportable key)</p>
+    </div>
+    <div class="card warn">
+      <h3>API ยังรันใน container ไม่ได้</h3>
+      <p class="small"><code>mcr.microsoft.com/dotnet/aspnet:10.0</code> ใช้ <strong>OpenSSL 3.0.13</strong> ซึ่งไม่มี ML-DSA (ต้อง ≥ 3.5) → POC รันบน Windows build 26200 ที่ CNG รองรับ PQC</p>
+    </div>
+    <div class="card warn">
+      <h3>มาตรฐานยังไม่นิ่ง</h3>
+      <p class="small">JOSE <code>alg: ML-DSA-*</code> และ JWK <code>AKP</code> ยังเป็น IETF draft · <code>MLDsa</code> ใน .NET 10 ยังเป็น <code>[Experimental]</code></p>
+    </div>
+    <div class="card warn">
+      <h3>Interoperability</h3>
+      <p class="small">ต้องตรวจว่าปลายทางรองรับ JWE และ ML-DSA · ML-KEM envelope ไม่ใช่มาตรฐาน ต้อง implement เพิ่ม · POC ยังไม่มีการแลกเปลี่ยน/หมุน encryption key</p>
+    </div>
+    <div class="card">
+      <h3>Emulator ≠ Security</h3>
+      <p class="small">Lowkey Vault ไม่ป้องกันข้อมูล, PFX ใช้ password ว่าง, trust TLS ทุก cert — ใช้สำหรับ dev/test เท่านั้น</p>
+    </div>
+    <div class="card">
+      <h3>อื่น ๆ</h3>
+      <p class="small"><code>EnsureCreated()</code> แทน migrations · ไม่มี revocation (CRL/OCSP) · ไม่มี refresh token · seed password อยู่ใน appsettings</p>
+    </div>
+  </div>
+</section>
+
+<!-- Roadmap -->
+<section class="slide" data-title="Roadmap สู่ Production">
+  <h2><span class="num">22</span> Roadmap สู่ Production</h2>
+  <div class="grid g3">
+    <div class="card">
+      <h3>ระยะสั้น</h3>
+      <ul class="small">
+        <li>เปลี่ยนเป็น <strong>Azure Key Vault จริง</strong> + <code>DefaultAzureCredential</code> / Managed Identity</li>
+        <li>RBAC: <code>Key Vault Secrets Officer</code> (rotate), <code>Key Vault Secrets User</code> (read)</li>
+        <li>เปิด soft-delete + purge protection</li>
+        <li>EF Core migrations, ย้าย secrets ออกจาก appsettings</li>
+        <li>Background job rotate ล่วงหน้า</li>
+      </ul>
+    </div>
+    <div class="card accent">
+      <h3>ระยะกลาง: Hybrid &amp; Crypto-agility</h3>
+      <ul class="small">
+        <li><strong>Composite ML-DSA</strong> (ML-DSA + RSA/ECDSA) ผ่าน <code>CompositeMLDsa</code> — ปลอดภัยตราบที่ algorithm ใดอย่างหนึ่งยังไม่ถูก break</li>
+        <li>Dual-issue: ออกทั้ง ES256 และ ML-DSA ตาม capability ของ client</li>
+        <li>เก็บ algorithm ต่อ key ใน DB (ทำแล้ว) → เปลี่ยน algorithm ด้วย config</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>ระยะยาว</h3>
+      <ul class="small">
+        <li>ย้าย Root CA ไป <strong>offline / HSM</strong> เมื่อ vendor รองรับ ML-DSA</li>
+        <li>Remote signing ใน Key Vault / Managed HSM เมื่อมี key type ML-DSA → private key ไม่ออกจาก HSM</li>
+        <li>Container base image ที่มี OpenSSL ≥ 3.5 (เช่น Debian 13, Ubuntu 25.10+)</li>
+        <li>ติดตาม RFC ของ JOSE ML-DSA เมื่อเป็นมาตรฐาน</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- How to run -->
+<section class="slide" data-title="วิธีรัน POC">
+  <h2><span class="num">23</span> วิธีรัน POC</h2>
+  <div class="grid g2">
+<pre><span class="cm"># 1. Start PostgreSQL + Lowkey Vault</span>
+docker compose up -d
+
+<span class="cm"># 2. Run API (Windows ที่รองรับ PQC)</span>
+dotnet run --project src\QcJwtSign.Api --launch-profile http
+
+<span class="cm"># 3. เปิด Scalar</span>
+start http://localhost:5073/scalar
+
+<span class="cm"># 4. ทดสอบด้วย PowerShell</span>
+$t = Invoke-RestMethod http://localhost:5073/api/auth/token `
+  -Method Post -ContentType 'application/json' `
+  -Body '{"username":"demo","password":"P@ssw0rd!"}'
+Invoke-RestMethod http://localhost:5073/api/auth/me `
+  -Headers @{ Authorization = "Bearer $($t.accessToken)" }
+
+<span class="cm"># 5. ทดสอบ JWE และ ML-KEM</span>
+.\tests\encryption-smoke.ps1
+
+<span class="cm"># Reset ทั้งหมด</span>
+docker compose down -v; Remove-Item certs -Recurse</pre>
+    <div class="grid" style="align-content:start">
+      <div class="card">
+        <h3>Users</h3>
+        <table class="small">
+          <tr><th>User</th><th>Password</th><th>Roles</th></tr>
+          <tr><td>demo</td><td>P@ssw0rd!</td><td>user</td></tr>
+          <tr><td>admin</td><td>Adm1n@ssw0rd!</td><td>user, admin</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Ports</h3>
+        <table class="small">
+          <tr><td>API / Scalar</td><td>5073</td></tr>
+          <tr><td>PostgreSQL</td><td>5433</td></tr>
+          <tr><td>Lowkey Vault API</td><td>8443 (HTTPS)</td></tr>
+          <tr><td>Fake Managed Identity</td><td>8080</td></tr>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Prerequisites</h3>
+        <p class="small">.NET 10 SDK · Docker Desktop · Windows ที่มี PQC ใน CNG หรือ Linux ที่มี OpenSSL ≥ 3.5</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- References -->
+<section class="slide" data-title="References & Q&A">
+  <h2><span class="num">24</span> References</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Standards</h3>
+      <ul class="small">
+        <li><a href="https://csrc.nist.gov/pubs/fips/204/final" target="_blank" rel="noopener">NIST FIPS 204 – ML-DSA</a></li>
+        <li><a href="https://csrc.nist.gov/pubs/fips/203/final" target="_blank" rel="noopener">FIPS 203 – ML-KEM</a> · <a href="https://csrc.nist.gov/pubs/fips/205/final" target="_blank" rel="noopener">FIPS 205 – SLH-DSA</a></li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc7516" target="_blank" rel="noopener">RFC 7516 – JSON Web Encryption (JWE)</a></li>
+        <li><a href="https://datatracker.ietf.org/doc/draft-ietf-cose-dilithium/" target="_blank" rel="noopener">draft-ietf-cose-dilithium (JOSE/COSE ML-DSA, AKP)</a></li>
+        <li><a href="https://datatracker.ietf.org/doc/draft-ietf-lamps-dilithium-certificates/" target="_blank" rel="noopener">draft-ietf-lamps-dilithium-certificates (X.509)</a></li>
+        <li><a href="https://www.rfc-editor.org/rfc/rfc9864.html" target="_blank" rel="noopener">RFC 9864 – Fully-Specified Algorithms for JOSE/COSE</a></li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>.NET &amp; Tools</h3>
+      <ul class="small">
+        <li><a href="https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries#post-quantum-cryptography-pqc" target="_blank" rel="noopener">What's new in .NET 10 – Post-quantum cryptography</a></li>
+        <li><a href="https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.mldsa" target="_blank" rel="noopener">System.Security.Cryptography.MLDsa</a></li>
+        <li><a href="https://github.com/nagyesta/lowkey-vault" target="_blank" rel="noopener">Lowkey Vault</a> · <a href="https://github.com/james-gould/azure-keyvault-emulator" target="_blank" rel="noopener">Azure Key Vault Emulator</a></li>
+        <li><a href="https://github.com/scalar/scalar" target="_blank" rel="noopener">Scalar</a></li>
+        <li><a href="../README.md">README.md ของโปรเจกต์</a></li>
+      </ul>
+    </div>
+  </div>
+  <div style="margin-top:4vh; text-align:center">
+    <h1 class="gradient-text" style="font-size:clamp(28px,3.6vw,52px)">Q &amp; A</h1>
+    <p class="muted">ขอบคุณครับ</p>
+  </div>
+</section>
+
+</div>
+
+<div class="footer">
+  <span>JWT Signing &amp; Encryption · POC</span>
+  <span class="nav">
+    <button id="btnToc" title="สารบัญ (T)">☰</button>
+    <button id="btnPrev" title="ก่อนหน้า (←)">‹</button>
+    <span id="counter" style="min-width:64px;text-align:center;align-self:center"></span>
+    <button id="btnNext" title="ถัดไป (→)">›</button>
+  </span>
+</div>
+
+<div class="toc" id="toc">
+  <h2>สารบัญ</h2>
+  <ol id="tocList"></ol>
+  <p class="muted small">กด <code>Esc</code> หรือ <code>T</code> เพื่อปิด</p>
+</div>
+
+<script>
+(() => {
+  const slides = [...document.querySelectorAll('.slide')];
+  const counter = document.getElementById('counter');
+  const progress = document.getElementById('progress');
+  const toc = document.getElementById('toc');
+  const tocList = document.getElementById('tocList');
+  let current = 0;
+
+  slides.forEach((s, i) => {
+    const li = document.createElement('li');
+    li.textContent = s.dataset.title || `Slide ${i + 1}`;
+    li.onclick = () => { go(i); toggleToc(false); };
+    tocList.appendChild(li);
+  });
+
+  function go(n) {
+    current = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, i) => {
+      s.classList.toggle('active', i === current);
+      s.classList.toggle('prev', i < current);
+    });
+    counter.textContent = `${current + 1} / ${slides.length}`;
+    progress.style.width = `${((current + 1) / slides.length) * 100}%`;
+    history.replaceState(null, '', `#${current + 1}`);
+  }
+
+  function toggleToc(force) {
+    toc.classList.toggle('open', force ?? !toc.classList.contains('open'));
+  }
+
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'Escape') return toggleToc(false);
+    if (e.key === 't' || e.key === 'T') return toggleToc();
+    if (e.key === 'f' || e.key === 'F') {
+      return document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+    if (toc.classList.contains('open')) return;
+    if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); go(current + 1); }
+    if (['ArrowLeft', 'PageUp', 'Backspace'].includes(e.key)) { e.preventDefault(); go(current - 1); }
+    if (e.key === 'Home') go(0);
+    if (e.key === 'End') go(slides.length - 1);
+  });
+
+  let touchX = null;
+  document.addEventListener('touchstart', e => { touchX = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) go(current + (dx < 0 ? 1 : -1));
+    touchX = null;
+  });
+
+  document.getElementById('btnPrev').onclick = () => go(current - 1);
+  document.getElementById('btnNext').onclick = () => go(current + 1);
+  document.getElementById('btnToc').onclick = () => toggleToc();
+
+  const start = parseInt(location.hash.slice(1), 10);
+  go(Number.isFinite(start) ? start - 1 : 0);
+})();
+</script>
+</body>
+</html>

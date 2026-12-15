@@ -2,24 +2,24 @@
 
 POC การ sign JWT ด้วย **ML-DSA (FIPS 204)** และทดลอง sign + encryption ทั้ง JWE มาตรฐานและ ML-KEM บน .NET 10 Web API + PostgreSQL + Azure Key Vault emulator (Docker) โดยใช้ Scalar เป็น API document
 
-## ????????? N-Tier ??? Dependency Injection
+## โครงสร้าง N-Tier และ Dependency Injection
 
-| ???????? | ??????? | ???????? |
+| โปรเจกต์ | หน้าที่ | ตัวอย่าง |
 |---|---|---|
-| `QcJwtSign.Api` | Presentation: HTTP endpoints, authentication handlers, OpenAPI ??? composition root | `Endpoints/ApiEndpoints.cs`, `Program.cs` |
-| `QcJwtSign.Application` | Use cases ??? interfaces ??????????????????????????????? | `Services/TokenService.cs`, `Services/IApplicationStore.cs` |
-| `QcJwtSign.Domain` | ??????????? signing key, issued token ??? refresh session | `Entities.cs` |
-| `QcJwtSign.Infrastructure` | PostgreSQL/EF Core, Key Vault, certificate ??? encryption | `Data/ApplicationStore.cs`, `Services/SigningKeyService.cs` |
+| `QcJwtSign.Api` | Presentation: HTTP endpoints, authentication handlers, OpenAPI และ composition root | `Endpoints/ApiEndpoints.cs`, `Program.cs` |
+| `QcJwtSign.Application` | Use cases และ interfaces สำหรับบริการและการเข้าถึงข้อมูล | `Services/TokenService.cs`, `Services/IApplicationStore.cs` |
+| `QcJwtSign.Domain` | โมเดลผู้ใช้ signing key, issued token และ refresh session | `Entities.cs` |
+| `QcJwtSign.Infrastructure` | PostgreSQL/EF Core, Key Vault, certificate และ encryption | `Data/ApplicationStore.cs`, `Services/SigningKeyService.cs` |
 
-?????? project reference ??? `API ? Infrastructure ? Application ? Domain` ??? API ???? composition root ???????? Application ???? interfaces; Infrastructure implements interfaces ??? Application ???? Application ?????????? Infrastructure ???? EF Core ??????
+ทิศทาง project reference คือ API → Infrastructure → Application → Domain โดย API เป็น composition root และเรียก Application ผ่าน interfaces ส่วน Infrastructure implements interfaces ของ Application และ Application ไม่อ้างอิง Infrastructure หรือ EF Core โดยตรง
 
-`Program.cs` ???? `AutofacServiceProviderFactory` ???????????? encrypted token validator ??? API ???? [`ApplicationModule`](src/QcJwtSign.Infrastructure/Services/ApplicationModule.cs) ??????????????????? ?:
+`Program.cs` ตั้ง `AutofacServiceProviderFactory` และลงทะเบียน encrypted token validator ของ API ส่วน [ApplicationModule](src/QcJwtSign.Infrastructure/Services/ApplicationModule.cs) ลงทะเบียนบริการอื่น ๆ:
 
-- **Singleton:** certificate store, signing key service, token encryption service ??? encrypted token validator ??????? cache ???? key ???????
-- **Scoped:** token service, user authentication service ??? application store; ????? request ??? scope ??? `AppDbContext` ????????
-- ????????? ASP.NET Core ??? EF Core ????????????? `IServiceCollection`; Autofac ??? registrations ??????????????? container
+- **Singleton:** certificate store, signing key service, token encryption service และ encrypted token validator ซึ่งใช้ cache หรือ key ร่วมกัน
+- **Scoped:** token service, user authentication service และ application store โดยแต่ละ request ใช้ scope และ `AppDbContext` ของตนเอง
+- บริการของ ASP.NET Core และ EF Core ลงทะเบียนผ่าน `IServiceCollection` แล้ว Autofac รวม registrations เหล่านี้เข้ากับ container
 
-`DatabaseInitializer` ?? Infrastructure ?????? schema ??? seed ?????????????????? request ??????????? refresh token ???? `IApplicationStore` ??? transaction ??? PostgreSQL `FOR UPDATE` ???????????? concurrent refresh
+`DatabaseInitializer` ใน Infrastructure เตรียม schema และ seed ผู้ใช้ก่อนเริ่มรับ request ส่วนการหมุน refresh token ผ่าน `IApplicationStore` ใช้ transaction และ PostgreSQL `FOR UPDATE` เพื่อป้องกัน concurrent refresh
 
 ## Architecture
 
@@ -231,10 +231,10 @@ qc-pqc-v1.<encapsulation>.<nonce>.<ciphertext>.<tag>
 
 ## เปลี่ยนไปใช้ Azure Key Vault ตัวจริง
 
-1. ติดตั้ง package: `dotnet add package Azure.Identity`
-2. ใน `Program.cs` เปลี่ยน `EmulatorManagedIdentityCredential` เป็น `new DefaultAzureCredential()`
-3. ตั้ง `TrustEmulatorCertificate = false` และเอา `DisableChallengeResourceVerification` ออก
-4. ให้สิทธิ์ `Key Vault Secrets Officer` สำหรับขั้นตอนสร้างหรือหมุน key และ `Key Vault Secrets User` สำหรับขั้นตอนอ่าน
+1. ติดตั้ง package ใน Infrastructure: `dotnet add src/QcJwtSign.Infrastructure/QcJwtSign.Infrastructure.csproj package Azure.Identity`
+2. ใน [ApplicationModule.cs](src/QcJwtSign.Infrastructure/Services/ApplicationModule.cs) เปลี่ยน credential ที่ใช้สร้าง `SecretClient` เป็น `new DefaultAzureCredential()` และตั้ง `KeyVault:VaultUri` เป็น URI ของ vault จริง
+3. ตั้ง `KeyVault:TrustEmulatorCertificate` เป็น `false` และนำการตั้ง `DisableChallengeResourceVerification` ออก โดยไม่ต้องใช้ token endpoint จำลอง
+4. กำหนดสิทธิ์ data plane ตามหน้าที่ของแอป เช่น `Key Vault Secrets Officer` เมื่อต้องสร้างหรือหมุน key หรือ `Key Vault Secrets User` สำหรับอ่านอย่างเดียว
 
 ## Reset
 

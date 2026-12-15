@@ -897,6 +897,33 @@ db.IssuedTokens.<span class="fn">Add</span>(<span class="kw">new</span> <span cl
   </div>
 </section>
 
+<section class="slide" data-title="Refresh token ใน Scalar">
+  <h2><span class="num">13.4</span> Refresh token ใช้อย่างไรใน Scalar?</h2>
+  <div class="grid g2">
+    <div class="card accent">
+      <h3>1. Login แล้วเลือก token ให้ถูก</h3>
+      <p class="small">เรียก <code>/api/auth/token</code>, <code>/api/auth/token/jwe</code> หรือ <code>/api/auth/token/pqc</code></p>
+<pre>{
+  "accessToken": "&lt;สำหรับ Bearer&gt;",
+  "refreshToken": "&lt;สำหรับ refresh&gt;",
+  "refreshExpiresAt": "&lt;เวลาหมดอายุ session&gt;"
+}</pre>
+      <p class="small muted">ตัวอย่างแสดงเฉพาะบาง field · ทั้งสองค่าเป็น credential ต้องเก็บเป็นความลับ</p>
+    </div>
+    <div class="card ok">
+      <h3>2. ส่ง refreshToken ใน body</h3>
+<pre>POST /api/auth/refresh
+Content-Type: application/json
+
+{"refreshToken":"&lt;refreshToken จาก login&gt;"}</pre>
+      <p class="small">ไม่ต้องใส่ Bearer · ได้ access token รูปแบบเดิมและ <strong>refreshToken ใหม่</strong> สำหรับครั้งถัดไป</p>
+    </div>
+  </div>
+  <div class="card warn" style="margin-top:1vw">
+    <p class="small" style="margin:0">ใส่ accessToken แทน refreshToken → <strong>401</strong> · ใช้ refreshToken เก่าซ้ำ → ยกเลิก refresh session และต้อง login ใหม่ · session มีอายุสูงสุด 7 วันจาก login</p>
+  </div>
+</section>
+
 <!-- Validate -->
 <section class="slide" data-title="Validate JWT">
   <h2><span class="num">14</span> Validate JWT (JwtBearer)</h2>

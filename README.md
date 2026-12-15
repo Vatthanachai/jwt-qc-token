@@ -161,6 +161,24 @@ endpoint นี้ถอดรหัสด้วย key ของ POC แล้�
 
 Login ทั้งสามแบบคืน `refreshToken` แบบสุ่มแยกจาก access token ส่งไปที่ endpoint เดียวกันได้โดยไม่ต้องส่ง access token; ระบบจะออก access token รูปแบบเดิมพร้อม refresh token ใหม่:
 
+#### ทดลองผ่าน Scalar
+
+1. เรียก `POST /api/auth/token`, `/api/auth/token/jwe` หรือ `/api/auth/token/pqc` ด้วย username/password
+2. ใน response คัดลอกค่า **`refreshToken`** ไม่ใช่ `accessToken`
+3. เรียก `POST /api/auth/refresh` โดยใส่ค่าใน **JSON request body** ไม่ต้องใส่ในช่อง Bearer:
+
+   ```json
+   {
+     "refreshToken": "<refreshToken จาก response>"
+   }
+   ```
+
+4. Response จะมี `accessToken` และ `refreshToken` **ชุดใหม่** เก็บ refresh token ใหม่ไว้ใช้ครั้งถัดไป ส่วน access token ใหม่ให้นำไปใส่ Bearer เพื่อเรียก `/api/auth/me` สำหรับ sign-only หรือ `/api/auth/me/encrypted` สำหรับ JWE และ ML-KEM
+
+การนำ encrypted `accessToken` หรือ token จากช่อง Bearer มาใส่เป็น `refreshToken` จะได้ **401** เพราะเป็นคนละ credential หากส่ง refresh token ที่ใช้ไปแล้วซ้ำ ระบบจะยกเลิก refresh session นั้นและต้อง login ใหม่ ส่วน request ที่ไม่มี body หรือ JSON ไม่ถูกต้องอาจได้ **400**
+
+#### ทดลองด้วย PowerShell
+
 ```powershell
 $login = Invoke-RestMethod http://localhost:5073/api/auth/token/jwe -Method Post -ContentType 'application/json' `
     -Body '{"username":"demo","password":"P@ssw0rd!"}'

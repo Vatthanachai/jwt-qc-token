@@ -433,9 +433,9 @@
     <text class="lbl" x="105" y="260" text-anchor="middle">Resource API</text>
 
     <rect class="box a" x="280" y="40" width="440" height="380" rx="14"/>
-    <text class="ttl" x="500" y="72" text-anchor="middle">QcJwtSign.Api (.NET 10, host Windows)</text>
+    <text class="ttl" x="500" y="72" text-anchor="middle">QcJwtSign N-Tier (.NET 10, host)</text>
     <rect class="box" x="305" y="95" width="190" height="70" rx="10"/>
-    <text x="400" y="125" text-anchor="middle" font-size="14">Auth endpoints</text>
+    <text x="400" y="125" text-anchor="middle" font-size="14">API: Auth endpoints</text>
     <text class="lbl" x="400" y="146" text-anchor="middle">/api/auth/token</text>
     <rect class="box" x="505" y="95" width="190" height="70" rx="10"/>
     <text x="600" y="125" text-anchor="middle" font-size="14">JwtBearer</text>
@@ -483,6 +483,7 @@
       <tr><td>.NET SDK / ASP.NET Core</td><td>10.0</td><td>Web API, <code>MLDsa</code>, <code>CertificateRequest</code></td></tr>
       <tr><td>Microsoft.AspNetCore.Authentication.JwtBearer</td><td>10.0.16</td><td>Validate Bearer token</td></tr>
       <tr><td>Microsoft.IdentityModel.* (transitive)</td><td>8.19.2</td><td>ML-DSA ใน <code>X509SecurityKey</code>, <code>MlDsaSecurityKey</code>, JWK <code>AKP</code></td></tr>
+      <tr><td>Autofac.Extensions.DependencyInjection</td><td>10.0.0</td><td>DI container ??? service lifetimes</td></tr>
       <tr><td>Npgsql.EntityFrameworkCore.PostgreSQL</td><td>10.0.4</td><td>EF Core → PostgreSQL</td></tr>
       <tr><td>Azure.Security.KeyVault.Secrets</td><td>4.12.0</td><td>เก็บ / อ่าน PFX</td></tr>
       <tr><td>Scalar.AspNetCore</td><td>3.5.0</td><td>API reference UI</td></tr>
@@ -504,14 +505,14 @@
       </div>
       <div class="card">
         <h3>Project structure</h3>
-<pre class="tiny">src/QcJwtSign.Api/
-├─ Crypto/      MlDsaAlgorithms, PqcCertificateFactory
-├─ Services/    SigningKeyService, TokenService,
-│               KeyVaultCertificateStore, Options,
-│               EmulatorManagedIdentityCredential
-├─ Data/        AppDbContext (+ entities)
-├─ Endpoints/   ApiEndpoints
-└─ OpenApi/     BearerSecurityTransformers</pre>
+<pre class="tiny">src/
+?? QcJwtSign.Api/            HTTP, auth, OpenAPI, DI root
+?? QcJwtSign.Application/    use cases, interfaces
+?? QcJwtSign.Domain/         entities
+?? QcJwtSign.Infrastructure/ EF Core, Key Vault, crypto
+
+API ? Infrastructure ? Application ? Domain
+Autofac: singleton keys / scoped use cases &amp; store</pre>
       </div>
     </div>
   </div>
@@ -788,7 +789,7 @@ New ML-DSA-65 signing certificate issued.
 <section class="slide" data-title="Sign JWT">
   <h2><span class="num">13</span> Sign JWT ด้วย ML-DSA-65</h2>
   <div class="grid g-60-40">
-<pre><span class="cm">// Services/TokenService.cs</span>
+<pre><span class="cm">// QcJwtSign.Application/Services/TokenService.cs</span>
 <span class="kw">var</span> token = Handler.<span class="fn">CreateToken</span>(<span class="kw">new</span> <span class="ty">SecurityTokenDescriptor</span>
 {
     Issuer    = o.Issuer,
@@ -804,8 +805,8 @@ New ML-DSA-65 signing certificate issued.
         { [<span class="st">"x5t#S256"</span>] = active.Kid }
 });
 
-db.IssuedTokens.<span class="fn">Add</span>(<span class="kw">new</span> <span class="ty">IssuedToken</span> { Jti = jti, Kid = active.Kid, ... });
-<span class="kw">await</span> db.<span class="fn">SaveChangesAsync</span>(ct);            <span class="cm">// audit log</span></pre>
+store.<span class="fn">AddIssuedToken</span>(<span class="kw">new</span> <span class="ty">IssuedToken</span> { Jti = jti, Kid = active.Kid, ... });
+<span class="cm">// IssueAsync / RefreshAsync ?????? audit ????? session</span></pre>
     <div class="grid" style="align-content:start">
       <div class="card">
         <h3>JWT header ที่ได้</h3>
@@ -932,7 +933,7 @@ Content-Type: application/json
 builder.Services.<span class="fn">AddAuthentication</span>(<span class="ty">JwtBearerDefaults</span>.AuthenticationScheme)
     .<span class="fn">AddJwtBearer</span>();
 builder.Services.<span class="fn">AddOptions</span>&lt;<span class="ty">JwtBearerOptions</span>&gt;(<span class="ty">JwtBearerDefaults</span>.AuthenticationScheme)
-    .<span class="fn">Configure</span>&lt;<span class="ty">IOptions</span>&lt;<span class="ty">PqcJwtOptions</span>&gt;, <span class="ty">SigningKeyService</span>&gt;((o, pqc, keys) =&gt;
+    .<span class="fn">Configure</span>&lt;<span class="ty">IOptions</span>&lt;<span class="ty">PqcJwtOptions</span>&gt;, <span class="ty">ISigningKeyService</span>&gt;((o, pqc, keys) =&gt;
     {
         o.MapInboundClaims = <span class="kw">false</span>;
         o.TokenValidationParameters = <span class="kw">new</span>()

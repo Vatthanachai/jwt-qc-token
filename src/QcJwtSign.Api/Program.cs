@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using QcJwtSign.Api.Data;
-using QcJwtSign.Api.Endpoints;
 using QcJwtSign.Api.OpenApi;
 using QcJwtSign.Api.Services;
 using Scalar.AspNetCore;
@@ -32,6 +31,7 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         o.TokenValidationParameters = TokenService.CreateValidationParameters(pqc.Value, keys);
     });
 builder.Services.AddAuthorization();
+builder.Services.AddControllers(options => options.SuppressImplicitRequiredAttributeForNonNullableReferenceTypes = true);
 
 builder.Services.AddOpenApi(o =>
 {
@@ -52,6 +52,6 @@ app.MapGet("/", () => Results.Redirect("/scalar")).ExcludeFromDescription();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapApiEndpoints();
+app.MapControllers();
 
 app.Run();

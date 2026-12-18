@@ -6,7 +6,7 @@ POC การ sign JWT ด้วย **ML-DSA (FIPS 204)** และทดลอ�
 
 | โปรเจกต์ | หน้าที่ | ตัวอย่าง |
 |---|---|---|
-| `QcJwtSign.Api` | Presentation: HTTP endpoints, authentication handlers, OpenAPI และ composition root | `Endpoints/ApiEndpoints.cs`, `Program.cs` |
+| `QcJwtSign.Api` | Presentation: HTTP controllers, authentication handlers, OpenAPI และ composition root | `Controllers/`, `Program.cs` |
 | `QcJwtSign.Application` | Use cases และ interfaces สำหรับบริการและการเข้าถึงข้อมูล | `Services/TokenService.cs`, `Services/IApplicationStore.cs` |
 | `QcJwtSign.Domain` | โมเดลผู้ใช้ signing key, issued token และ refresh session | `Entities.cs` |
 | `QcJwtSign.Infrastructure` | PostgreSQL/EF Core, Key Vault, certificate และ encryption | `Data/ApplicationStore.cs`, `Services/SigningKeyService.cs` |
